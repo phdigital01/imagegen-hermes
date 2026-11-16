@@ -82,6 +82,8 @@ export class ImageGenApiError extends Error {
 function toImageGenError(code: string, message: string, rawParams: Record<string, unknown>): ImageGenApiError {
   const args: Record<string, string> = {}
   for (const [key, value] of Object.entries(rawParams || {})) args[key] = String(value)
+  // The backend message carries the real reason when no detail param was sent.
+  if (!args.detail) args.detail = message || code
   const localized = translateActive(code, args)
   const fallback = message || code
   return new ImageGenApiError(localized === code ? fallback : localized, code, { ...rawParams })

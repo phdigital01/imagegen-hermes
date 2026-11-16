@@ -8,7 +8,7 @@ from typing import Any, Dict
 from fastapi import Body, HTTPException
 
 from imagegen_engine import llm_service, store
-from imagegen_engine.api_core import coerce_body, _imagegen_error_http, _to_thread, make_router
+from imagegen_engine.api_core import coerce_body, failure_reason, _imagegen_error_http, _to_thread, make_router
 from imagegen_engine.errors import ImageGenError
 from imagegen_engine.prompt_builder import build_prompt, format_for_tool
 
@@ -149,7 +149,7 @@ async def prompt_build(body: Any = Body(None)) -> Dict[str, Any]:
         return {"prompt": prompt, "negative_prompt": negative_prompt, "formatted": formatted}
     except Exception as exc:  # noqa: BLE001
         logger.exception("prompt build failed")
-        raise HTTPException(status_code=500, detail="Failed to build the prompt") from exc
+        raise HTTPException(status_code=500, detail=failure_reason("Failed to build the prompt", exc)) from exc
 
 
 @router.post("/llm/optimize")
@@ -179,9 +179,11 @@ async def llm_optimize(body: Any = Body(None)) -> Dict[str, Any]:
     except ImageGenError as exc:
         logger.error("llm optimize failed (%s): %s", exc.code, exc.message)
         raise _imagegen_error_http(exc, status_code=500) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("llm optimize failed")
-        raise HTTPException(status_code=500, detail="Prompt optimization failed") from exc
+        raise HTTPException(status_code=500, detail=failure_reason("Prompt optimization failed", exc)) from exc
 
 
 @router.post("/llm/composition-analyze")
@@ -205,7 +207,7 @@ async def llm_composition_analyze(body: Any = Body(None)) -> Dict[str, Any]:
         raise _imagegen_error_http(exc, status_code=500) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("llm composition-analyze failed")
-        raise HTTPException(status_code=500, detail="Composition analysis failed") from exc
+        raise HTTPException(status_code=500, detail=failure_reason("Composition analysis failed", exc)) from exc
 
 
 @router.get("/genres")
@@ -229,9 +231,11 @@ async def llm_refine(body: Any = Body(None)) -> Dict[str, Any]:
     except ImageGenError as exc:
         logger.error("llm refine failed (%s): %s", exc.code, exc.message)
         raise _imagegen_error_http(exc, status_code=500) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("llm refine failed")
-        raise HTTPException(status_code=500, detail="Prompt refinement failed") from exc
+        raise HTTPException(status_code=500, detail=failure_reason("Prompt refinement failed", exc)) from exc
 
 
 @router.post("/llm/translate")
@@ -249,7 +253,7 @@ async def llm_translate(body: Any = Body(None)) -> Dict[str, Any]:
         raise _imagegen_error_http(exc, status_code=500) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("llm translate failed")
-        raise HTTPException(status_code=500, detail="Prompt translation failed") from exc
+        raise HTTPException(status_code=500, detail=failure_reason("Prompt translation failed", exc)) from exc
 
 
 @router.post("/llm/product-passport")
@@ -265,4 +269,4 @@ async def llm_product_passport(body: Any = Body(None)) -> Dict[str, Any]:
         raise _imagegen_error_http(exc, status_code=500) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("product-passport failed")
-        raise HTTPException(status_code=500, detail="Failed to generate the product passport") from exc
+        raise HTTPException(status_code=500, detail=failure_reason("Failed to generate the product passport", exc)) from exc

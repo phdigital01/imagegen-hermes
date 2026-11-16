@@ -109,6 +109,11 @@ def _imagegen_error_http(exc: ImageGenError, status_code: int = 502) -> HTTPExce
     return HTTPException(status_code=status_code, detail=exc.to_dict())
 
 
+def failure_reason(what: str, exc: BaseException) -> str:
+    """Name the failed step and the real exception, so the screen never shows a bare "failed"."""
+    return f"{what}: {type(exc).__name__}: {exc}" if str(exc) else f"{what}: {type(exc).__name__}"
+
+
 def coerce_body(body: Any) -> Dict[str, Any]:
     """Normalize a POST body that may arrive as a JSON string via the desktop bridge.
 

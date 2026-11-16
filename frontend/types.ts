@@ -74,7 +74,6 @@ export interface ImageGenConfig {
   description: string
   structuredFields: Record<string, string | string[]>
   globalDirection: GlobalDirection
-  optimizeOnGenerate?: boolean
   manualFormat?: boolean
   directionVersion?: number
   subjectDistance: string

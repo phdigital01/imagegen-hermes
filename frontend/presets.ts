@@ -86,7 +86,6 @@ export function newRequestConfig(config: ImageGenConfig): ImageGenConfig {
     densityMode: config.densityMode,
     provider: config.provider,
     selectedModel: config.selectedModel,
-    optimizeOnGenerate: config.optimizeOnGenerate,
     saveToGallery: config.saveToGallery,
     outputGoal: config.outputGoal || DEFAULT_CONFIG.outputGoal,
     directionVersion: 1,
@@ -117,7 +116,6 @@ function requestConfig(config: ImageGenConfig): ImageGenConfig {
 export function activeAdvanced(config: ImageGenConfig, seed = ''): string[] {
   const on: string[] = []
   if ((config.numImages || 1) > 1) on.push('variants')
-  if ((config.qualityTier || 'standard') !== 'standard') on.push('quality')
   if ((config.resolution || '1K') !== '1K') on.push('resolution')
   if (seed) on.push('seed')
   if ((config.globalDirection?.fidelityMode || 'balanced') !== 'balanced') on.push('fidelity')

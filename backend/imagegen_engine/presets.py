@@ -196,11 +196,11 @@ ANGLE_OPTIONS: List[str] = [
 ]
 
 SUBJECT_DISTANCES: List[Dict[str, str]] = [
-    {"value": "closeup", "label": "Close-up (detalhes)", "prompt_phrase": "close-up shot, subject fills ~70–85% of the frame"},
-    {"value": "portrait", "label": "Retrato / Meio corpo", "prompt_phrase": "medium shot, subject fills ~55–70%"},
-    {"value": "american", "label": "Plano americano", "prompt_phrase": "medium-wide shot, subject fills ~45–60%"},
-    {"value": "full", "label": "Corpo inteiro", "prompt_phrase": "full-body shot, subject fills ~35–50%"},
-    {"value": "wide", "label": "Plano geral (ambiente)", "prompt_phrase": "wide shot, subject fills ~20–35%, background visible"},
+    {"value": "closeup", "label": "Close-up (detalhes)", "prompt_phrase": "close-up shot"},
+    {"value": "portrait", "label": "Retrato / Meio corpo", "prompt_phrase": "medium shot"},
+    {"value": "american", "label": "Plano americano", "prompt_phrase": "medium-wide shot"},
+    {"value": "full", "label": "Corpo inteiro", "prompt_phrase": "full-body shot"},
+    {"value": "wide", "label": "Plano geral (ambiente)", "prompt_phrase": "wide shot, the surroundings dominate the frame"},
 ]
 
 V4_ASPECT_RATIOS: List[Dict[str, str]] = [
@@ -295,25 +295,109 @@ DEFAULT_NEGATIVES: Dict[str, str] = {
 
 GENERIC_NEGATIVE = "blurry, low quality, watermark, text, deformed, distorted, ugly, bad anatomy"
 
-QUALITY_TAGS: Dict[str, str] = {
-    "padrao": "",
-    "alta": "highly detailed, sharp focus, professional photography",
-    "maxima": "highly detailed, sharp focus, professional photography, masterpiece, ultra realistic",
+# ---------------------------------------------------------------------------
+# Prompt phrases. Option values above are stable ids shown through the UI's
+# translations; only these English phrases ever reach a prompt. An option that
+# is missing here adds nothing to the prompt.
+# ---------------------------------------------------------------------------
+
+STYLE_PHRASES: Dict[str, str] = {
+    "Fotorrealista": "photorealistic photograph",
+    "Cinematográfico": "cinematic film still",
+    "Ilustração Digital": "digital illustration",
+    "3D Render": "3D render",
+    "Minimalista": "minimalist composition",
+    "Luxo": "luxury aesthetic with premium materials",
+    "Anime": "anime style",
+    "Aquarela": "watercolor painting",
+    "Flat/Vetor": "flat vector illustration",
+    "Pixel Art": "pixel art",
+    "Pintura a Óleo": "oil painting",
+    "Cyberpunk": "cyberpunk style",
+    "Arte Fantasia": "fantasy art",
+    "Retrô/Vintage": "retro vintage style",
+    "Pop Art": "pop art",
+    "Surreal": "surreal art",
+    "Editorial": "editorial art direction",
+    "Concept Art": "concept art",
 }
 
-PHOTOGRAPHIC_STYLES = {"Fotorrealista", "Cinematográfico", "Luxo"}
+MOOD_PHRASES: Dict[str, str] = {
+    "Alegre": "cheerful mood",
+    "Dramático": "dramatic mood",
+    "Sombrio": "gloomy mood",
+    "Calmo": "calm mood",
+    "Futurista": "futuristic mood",
+    "Nostálgico": "nostalgic mood",
+}
 
-SUBJECT_DEFAULTS: Dict[str, Dict[str, str]] = {
-    "livre": {"lens": "50mm", "aperture": "f/5.6"},
-    "objeto_produto": {"lens": "85mm", "aperture": "f/5.6"},
-    "food": {"lens": "50mm", "aperture": "f/2.8"},
-    "ambiente_arquitetura": {"lens": "24mm", "aperture": "f/8"},
-    "pessoa": {"lens": "85mm", "aperture": "f/2.8"},
-    "moda": {"lens": "50mm", "aperture": "f/4"},
-    "veiculo": {"lens": "35mm", "aperture": "f/5.6"},
-    "animal": {"lens": "85mm", "aperture": "f/2.8"},
-    "abstrato": {"lens": "50mm", "aperture": "f/5.6"},
-    "paisagem": {"lens": "24mm", "aperture": "f/8"},
+ANGLE_PHRASES: Dict[str, str] = {
+    "Top-down": "top-down view",
+    "Frontal": "frontal view",
+    "3/4": "three-quarter view",
+    "Low Angle": "low angle view",
+    "Eye Level": "eye level view",
+    "Overhead": "overhead view",
+    "Worm's Eye": "worm's-eye view",
+}
+
+# {} is the chosen option's phrase (or the typed text). Fields hold lists of options or free text.
+FIELD_PHRASES: Dict[str, str] = {
+    "material": "made of {}", "dominantColor": "dominant color {}", "state": "{}", "context": "{}",
+    "foodType": "{}", "visualTemp": "{}", "presentation": "{} presentation",
+    "space": "{}", "timeOfDay": "at {}", "weather": "{}", "season": "in {}",
+    "species": "{}", "phase": "{}", "action": "{}",
+    "ageGender": "{}", "expression": "{} expression", "clothing": "{} clothing", "pose": "{}",
+    "garment": "{}", "fabric": "{} fabric", "fashionSeason": "{} collection", "fashionStyle": "{} fashion",
+    "vehicleType": "{}", "vehicleState": "{}", "vehicleColor": "{} color",
+    "abstractStyle": "{} abstract forms", "abstractMood": "{} feel",
+    "landscapeType": "{}", "landscapeTime": "at {}", "landscapeWeather": "{}",
+}
+
+OPTION_PHRASES: Dict[str, str] = {
+    # Product
+    "Metal": "metal", "Madeira": "wood", "Vidro": "glass", "Plástico": "plastic", "Couro": "leather",
+    "Cerâmica": "ceramic", "Tecido": "fabric", "Papel": "paper",
+    "Novo": "brand new", "Vintage": "vintage", "Usado": "worn and used", "Em movimento": "in motion",
+    "Estático": "still", "Studio": "in a studio", "Mesa": "on a table", "Natureza": "in nature",
+    "Urbano": "in an urban setting", "Mão segurando": "held in a hand", "Em uso": "in use",
+    # Food
+    "Prato pronto": "plated dish", "Ingrediente": "ingredient", "Sobremesa": "dessert", "Bebida": "drink",
+    "Snack": "snack", "Saudável": "healthy food", "Quente (vapor)": "hot and steaming",
+    "Frio (condensação)": "cold with condensation", "Ambiente": "room temperature", "Congelado": "frozen",
+    "Emplatado": "plated", "Rústico": "rustic", "Minimalista": "minimalist", "Abundante": "abundant",
+    "Desconstruído": "deconstructed",
+    # Place and time
+    "Interno": "interior", "Externo": "exterior", "Manhã": "morning", "Meio-dia": "midday",
+    "Tarde": "afternoon", "Golden Hour": "golden hour", "Noite": "night", "Blue Hour": "blue hour",
+    "Céu limpo": "clear sky", "Nublado": "overcast sky", "Chuva": "rain", "Névoa": "fog", "Neve": "snow",
+    "Primavera": "spring", "Verão": "summer", "Outono": "autumn", "Inverno": "winter",
+    # Animal
+    "Filhote": "young", "Adulto": "adult", "Idoso": "old", "Parado": "standing still", "Correndo": "running",
+    "Dormindo": "sleeping", "Comendo": "eating", "Brincando": "playing", "Voando": "flying",
+    "Nadando": "swimming",
+    # Person
+    "Sorrindo": "smiling", "Sério": "serious", "Pensativo": "thoughtful", "Confiante": "confident",
+    "Relaxado": "relaxed", "Determinado": "determined", "Casual": "casual", "Formal": "formal",
+    "Esportivo": "sporty", "Elegante": "elegant", "Streetwear": "streetwear", "De pé": "standing",
+    "Sentado": "sitting", "Andando": "walking", "Close-up": "close-up", "Meio corpo": "waist-up",
+    "Corpo inteiro": "full body",
+    # Fashion
+    "Algodão": "cotton", "Seda": "silk", "Linho": "linen", "Denim": "denim", "Tricô": "knit",
+    "Sintético": "synthetic", "Primavera/Verão": "spring/summer", "Outono/Inverno": "fall/winter",
+    "Resort": "resort", "Atemporal": "timeless", "Editorial": "editorial", "Comercial": "commercial",
+    "Streetstyle": "street style", "Haute Couture": "haute couture",
+    # Vehicle
+    "Carro": "car", "Moto": "motorcycle", "Bicicleta": "bicycle", "Caminhão": "truck", "Barco": "boat",
+    "Avião": "airplane", "Estacionado": "parked", "Em curva": "cornering",
+    # Abstract
+    "Fluido": "fluid", "Geométrico": "geometric", "Orgânico": "organic", "Fractal": "fractal",
+    "Glitch": "glitch", "Gradiente": "gradient", "Energético": "energetic", "Calmo": "calm",
+    "Misterioso": "mysterious", "Alegre": "cheerful", "Dramático": "dramatic",
+    # Landscape
+    "Montanha": "mountains", "Praia": "beach", "Floresta": "forest", "Deserto": "desert", "Cidade": "city",
+    "Campo": "countryside", "Lago": "lake", "Rio": "river", "Nascer do sol": "sunrise", "Pôr do sol": "sunset",
+    "Nuvens dramáticas": "dramatic clouds", "Tempestade": "storm", "Arco-íris": "rainbow",
 }
 
 ZONE_LABELS: Dict[str, str] = {
@@ -321,15 +405,17 @@ ZONE_LABELS: Dict[str, str] = {
     "center": "center",
 }
 
+# Clean-zone values come from the UI in English; older drafts saved them in Portuguese.
 INTENSITY_MAP: Dict[str, str] = {
+    "Fully clean": "completely clean and empty",
+    "Moderately clean": "mostly clean, with minimal detail",
+    "Lightly clean": "slightly clear, with few subtle details",
     "Totalmente limpa": "completely clean and empty",
-    "Moderadamente limpa": "mostly clean, minimal details",
-    "Levemente limpa": "slightly clear, few subtle details",
+    "Moderadamente limpa": "mostly clean, with minimal detail",
+    "Levemente limpa": "slightly clear, with few subtle details",
 }
 
 TONE_MAP: Dict[str, str] = {
-    "Automática": "automatic",
-    "Neutra": "neutral",
-    "Quente": "warm",
-    "Fria": "cool",
+    "Automatic": "", "Neutral": "neutral", "Warm": "warm", "Cold": "cool",
+    "Automática": "", "Neutra": "neutral", "Quente": "warm", "Fria": "cool",
 }

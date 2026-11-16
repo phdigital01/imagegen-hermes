@@ -9,7 +9,7 @@ from typing import Any, Dict
 from fastapi import Body, HTTPException, Request
 
 from imagegen_engine import gen_service, llm_service
-from imagegen_engine.api_core import _abs_images, _imagegen_error_http, _to_thread, coerce_body, make_router
+from imagegen_engine.api_core import _abs_images, _imagegen_error_http, failure_reason, _to_thread, coerce_body, make_router
 from imagegen_engine.errors import ImageGenError
 from imagegen_engine.generation_artifacts import (
     parse_num_images,
@@ -54,7 +54,7 @@ async def generate(request: Request, body: Any = Body(None)) -> Dict[str, Any]:
         raise _imagegen_error_http(exc) from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("generate failed")
-        raise HTTPException(status_code=502, detail="Image generation failed") from exc
+        raise HTTPException(status_code=502, detail=failure_reason("Image generation failed", exc)) from exc
 
     if save:
         result = save_generation_artifacts(body, result)

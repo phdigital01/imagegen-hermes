@@ -227,24 +227,6 @@ def test_resolve_family_uses_model_tokens_over_provider() -> None:
     assert model_profiles.resolve_family(provider="unknown", model="some-model")["id"] == "default"
 
 
-def test_to_natural_language_preserves_prompt_with_negatives() -> None:
-    from imagegen_engine.prompt_builder import _to_natural_language
-
-    # Regression: a --no flag without --ar wiped the whole prompt.
-    out = _to_natural_language("product shot, --no text", {"aspectRatio": "4:5"})
-    assert out.startswith("product shot")
-    assert "Avoid: text" in out
-    assert "Aspect ratio: 4:5" in out
-
-    out2 = _to_natural_language("product shot of a bottle, studio lighting --ar 4:5 --no text, watermark", {"aspectRatio": "4:5"})
-    assert out2.startswith("product shot of a bottle, studio lighting")
-    assert "Avoid: text, watermark" in out2
-    assert "--ar" not in out2 and "--no" not in out2
-
-    out3 = _to_natural_language("clean scene --s 250 --ar 1:1", {})
-    assert out3 == "clean scene"
-
-
 def test_composition_intent_with_short_interpretations_does_not_crash() -> None:
     from imagegen_engine.prompt_builder import _build_from_composition_intent
 

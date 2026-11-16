@@ -46,7 +46,6 @@ import {
   fieldOptions,
   persistReferenceImage,
   prepareReferences,
-  referenceMeta,
   slugThumb,
   subjectOptions
 } from '../presets'
@@ -178,7 +177,6 @@ export function GenerateTab({
   const [mode, setMode] = useState<'one' | 'many'>('one')
   const [confirmNew, setConfirmNew] = useState(false)
   const [productPickerOpen, setProductPickerOpen] = useState(false)
-  const [wantSuggestion, setWantSuggestion] = useState(false)
   const [feedbackImage, setFeedbackImage] = useState<string | null>(null)
   const [feedback, setFeedback] = useState('')
   const [refinedPrompt, setRefinedPrompt] = useState('')
@@ -350,8 +348,8 @@ export function GenerateTab({
   }
 
   const [suggestion, setSuggestion] = useState<{ source: ImageGenConfig; base: string; result: string; suggestedFormat: boolean; effective: ImageGenConfig } | null>(null)
+  // An AI proposal waits for Accept or Discard; it never replaces the prompt on its own.
   const preview = suggestion?.source === config && suggestion.base === prompt ? suggestion : null
-  const aiEnabled = config.optimizeOnGenerate === true && !promptManual && !promptTouched
   const briefLang = briefLanguage(config.description)
   const translateOn = config.translateToEnglish === true && briefLang !== 'en'
   const latestSource = useRef<{ config: ImageGenConfig; prompt: string } | null>(null)
@@ -377,14 +375,15 @@ export function GenerateTab({
       const choices = Object.fromEntries(groups.map(group => [group, directionOptions(presets, group)]))
       choices.format = ratios.map(ratio => ratio.value)
       const { result, direction: pick } = await rest<{ result: string; direction: Record<string, string> }>('/llm/optimize', 'POST', {
-        prompt, description: config.description, toolTarget: model, directionOptions: choices, manual, english: translateOn
+        // A prompt the person wrote by hand is their own text; the checks hold the answer to it.
+        prompt, description: promptManual ? prompt : config.description, toolTarget: model, directionOptions: choices, manual, english: translateOn
       })
       if (latestSource.current?.config !== config || latestSource.current.prompt !== prompt) return null
       const effective = { ...config, subjectType: pick.subject || config.subjectType, mood: pick.mood || config.mood,
         aspectRatio: pick.format || config.aspectRatio, subjectDistance: pick.distance || config.subjectDistance,
         globalDirection: { ...visual, style: pick.style || visual.style, lighting: pick.lighting ? [pick.lighting] : visual.lighting,
           angle: pick.angle || visual.angle, lens: pick.lens || visual.lens, aperture: pick.aperture || visual.aperture } }
-      const next = { source: config, base: prompt, result, suggestedFormat: !!pick.format, effective }
+      const next = { source: config, base: prompt, result: result.trim(), suggestedFormat: !!pick.format, effective }
       setSuggestion(next)
       return next
     } catch (error) {
@@ -396,6 +395,20 @@ export function GenerateTab({
     }
   }
 
+  const acceptSuggestion = () => {
+    if (!preview || !preview.result.trim()) return
+    const { result, effective, suggestedFormat } = preview
+    setSuggestion(null)
+    setPromptManual(true)
+    setPromptTouched(true)
+    setPrompt(result.trim())
+    updateConfig({
+      subjectType: effective.subjectType, mood: effective.mood, subjectDistance: effective.subjectDistance,
+      globalDirection: effective.globalDirection,
+      ...(suggestedFormat ? { aspectRatio: effective.aspectRatio, manualFormat: true } : {})
+    })
+  }
+
   const startGenerate = async (promptOverride?: string, refsOverride?: ReferenceImage[]) => {
     let activePrompt = (promptOverride ?? prompt).trim()
     if ((!promptOverride && !hasPrompt) || !activePrompt || jobRunning || submittingRef.current) return
@@ -403,13 +416,7 @@ export function GenerateTab({
     setSubmitting(true)
     setPendingAction(null)
     try {
-      let effective = config
-      if (!promptOverride && aiEnabled) {
-        const suggestion = await getSuggestion()
-        if (!suggestion || !suggestion.result.trim()) return
-        activePrompt = suggestion.result.trim()
-        effective = suggestion.effective
-      } else if (!promptOverride && translateOn && !promptManual) {
+      if (!promptOverride && translateOn && !promptManual) {
         // A failed translation never blocks the image: the text goes as written and the user is told.
         const translated = await rest<{ result: string }>('/llm/translate', 'POST', { text: activePrompt, targetLang: 'English' })
           .catch(() => { host.notify({ id: 'imagegen-translate', kind: 'warning', message: t('translate.failed') }); return null })
@@ -426,14 +433,14 @@ export function GenerateTab({
         provider,
         model,
         prompt: activePrompt,
-        aspectRatio: effective.aspectRatio,
+        aspectRatio: config.aspectRatio,
         seed: modelInfo?.supportsSeed === false ? undefined : seed ? Number(seed) : undefined,
         negativePrompt: config.negativePrompt,
         numImages,
         resolution: config.resolution || '1K',
         referenceImages: prepared.sources,
         saveToGallery: config.saveToGallery !== false,
-        config: configForHistory({ ...effective, referencesV4: prepared.ready })
+        config: configForHistory({ ...config, referencesV4: prepared.ready })
       }
       const response = await submitJob(payload)
       setActiveJobId(response.id)
@@ -466,9 +473,7 @@ export function GenerateTab({
 
   const requestGenerate = () => {
     if (generateDisabled) return
-    if (aiEnabled && !preview && !skipConfirm) {
-      void getSuggestion().then(next => { if (next) setPendingAction('generate') })
-    } else if (skipConfirm) {
+    if (skipConfirm) {
       void startGenerate()
     } else {
       setPendingAction('generate')
@@ -627,8 +632,8 @@ export function GenerateTab({
   const styleLabel = config.globalDirection.style
   // A disabled Generate button must say why in visible text, not color alone;
   // the reason is associated to the button via aria-describedby.
-  const generateDisabled = optimizing || (aiEnabled && preview !== null && !preview.result.trim()) || !providerReady(providers, provider) || alerts.blocking.length > 0 || !hasPrompt || submitting || jobRunning || refMismatch || budgetExceeded
-  const generateDisabledReason = optimizing ? t('analyzing') : !hasPrompt
+  const generateDisabled = optimizing || preview !== null || !providerReady(providers, provider) || alerts.blocking.length > 0 || !hasPrompt || submitting || jobRunning || refMismatch || budgetExceeded
+  const generateDisabledReason = optimizing ? t('analyzing') : preview ? t('ai.decideFirst') : !hasPrompt
     ? config.description.trim() ? t('buildingPrompt') : t('describeToGenerate')
     : refMismatch
       ? t('refMismatch', { count: String(refs.length), max: String(maxRefs) })
@@ -703,21 +708,15 @@ export function GenerateTab({
   const visionStale = config.compositionIntent?.status === 'confirmed' && (config.compositionIntent.snapshotDescription !== (config.description || '') || config.compositionIntent.snapshotRefsHash !== refsHash)
   const currentProviderInfo = providers.find((item) => item.name === provider)
   const stageIsEmpty = !activeJobId && !lastResult?.images?.length && !feedbackImage && !pendingAction
-  // AI picks stay on the chips while the brief is the one they were made for.
-  const shownSuggestion = aiEnabled && suggestion && suggestion.source.description === config.description ? suggestion : null
-  const aiCount = Object.values(directionStates(config, shownSuggestion)).filter((item) => item.state === 'ai').length
-  useEffect(() => {
-    if (!wantSuggestion || !aiEnabled || !hasPrompt || !presets || optimizingRef.current) return
-    setWantSuggestion(false)
-    void getSuggestion()
-  })
+  // AI picks show on the chips only while their proposal waits for a decision.
+  const aiCount = Object.values(directionStates(config, preview)).filter((item) => item.state === 'ai').length
   const advancedOn = activeAdvanced(config, seed)
   const advancedSummary = advancedOn.length
     ? t('advancedOn', { list: advancedOn.map((key) => key === 'seed' ? 'Seed' : t(key)).join(', ') })
     : t('advancedNone')
-  const sentText = (aiEnabled && preview ? preview.result : prompt).trim()
+  const sentText = prompt.trim()
   const sentLine = !config.description.trim() && !promptManual ? t('autoPromptHint') : (sentText.split('\n')[0] || '').slice(0, 120) || t('autoPromptHint')
-  const shownRatio = aiEnabled && preview ? preview.effective.aspectRatio : config.aspectRatio
+  const shownRatio = config.aspectRatio
   const costText = isSubscription(provider) ? t('includedInPlan') : isLocal(provider) ? t('costLocal') : estimateUsd !== null ? `~${formatUsd(estimateUsd)}` : ''
   const openCatalog = onOpenCatalog || (() => setCatalogOpen(true))
   const readyProviders = providers.filter((item) => providerReady(providers, item.name))
@@ -792,10 +791,9 @@ export function GenerateTab({
               } : {}), directionVersion: 1, description: event.target.value, compositionIntent: null })
             }} />
             <div className="if-describe-refs">
-              <button type="button" className="if-pill" aria-pressed={aiEnabled} disabled={promptManual || promptTouched}
-                title={promptManual || promptTouched ? t('manualPromptActive') : t('ai.optimizeHint')}
-                onClick={() => { const next = !aiEnabled; updateConfig({ optimizeOnGenerate: next }); setWantSuggestion(next) }}>
-                <Codicon name="sparkle" style={{ fontSize: 12 }} />{t('ai.optimize')}
+              <button type="button" className="if-pill" disabled={!hasPrompt || optimizing || preview !== null}
+                title={t('ai.optimizeHint')} onClick={() => void getSuggestion()}>
+                {optimizing ? <Spinner size={11} /> : <Codicon name="sparkle" style={{ fontSize: 12 }} />}{optimizing ? t('analyzing') : t('ai.optimize')}
               </button>
               {(briefLang === 'other' || translateOn) && <button type="button" className="if-pill" aria-pressed={translateOn} title={t('translate.hint')} onClick={() => updateConfig({ translateToEnglish: !translateOn })}>
                 <Codicon name="globe" style={{ fontSize: 12 }} />{t('translate.toEnglish')}
@@ -813,6 +811,18 @@ export function GenerateTab({
               </button>
             </div>
           </div>
+          {preview && <div className="if-proposal space-y-2 rounded-lg border border-(--ui-stroke-secondary) p-2.5 text-xs" role="region" aria-label={t('ai.proposal')}>
+            <div className="font-semibold">{t('ai.proposal')}</div>
+            <div className="space-y-1"><span className="text-[10px] uppercase tracking-wider text-(--ui-text-tertiary)">{t('ai.original')}</span><p className="whitespace-pre-wrap text-(--ui-text-secondary)">{preview.base}</p></div>
+            <div className="space-y-1"><span className="text-[10px] uppercase tracking-wider text-(--ui-text-tertiary)">{t('ai.proposed')}</span>
+              <Textarea aria-label={t('ai.proposed')} value={preview.result} rows={5} className="text-xs" onChange={event => setSuggestion({ ...preview, result: event.target.value })} /></div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" className="h-7 text-xs" disabled={!preview.result.trim()} onClick={acceptSuggestion}>{t('ai.accept')}</Button>
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setSuggestion(null)}>{t('ai.discard')}</Button>
+              <span className="text-(--ui-text-tertiary)">{t('ai.proposalHint')}</span>
+            </div>
+          </div>}
+          {aiError?.source === config && <p role="alert" className="text-xs">{t('ai.failed', { detail: aiError.message.replace(/[.\s]+$/, '') })} {t('ai.failure')}</p>}
           {pasteError && <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/8 p-2 text-xs"><Codicon name="error" className="mt-0.5 text-red-500" style={{ fontSize: 13 }} /><span className="text-red-600 dark:text-red-400">{t('uploadFailed')}: {pasteError}</span></div>}
 
           </div>}
@@ -853,20 +863,17 @@ export function GenerateTab({
 
           <div className="if-step">
             <div className="if-step-label">{t('direction.title')}<small>{t('direction.hint')}</small></div>
-            <DirectionStrip config={config} suggested={shownSuggestion} onOpen={setStudioTab} />
-            {aiEnabled && (
+            <DirectionStrip config={config} suggested={preview} onOpen={setStudioTab} />
+            {preview && aiCount > 0 && (
               <div className="if-ai-note" role="status">
                 <Codicon name="sparkle" style={{ fontSize: 12 }} />
-                <span>{optimizing ? t('analyzing') : shownSuggestion ? t('direction.aiFilled', { n: String(aiCount) }) : t('direction.aiWaiting')}</span>
-                {!optimizing && !preview && <Button size="sm" variant="ghost" className="h-6 text-[11px]" disabled={!hasPrompt || !presets} onClick={() => void getSuggestion()}>{t('ai.preview')}</Button>}
+                <span>{t('direction.aiFilled', { n: String(aiCount) })}</span>
               </div>
             )}
-            {aiEnabled && aiError?.source === config && <p role="alert" className="text-xs">{aiError.message} {t('ai.failure')}</p>}
           </div>
 
           <SectionCard title={t('advancedTitle')} subtitle={advancedSummary} defaultOpen={false}>
             <div className="if-advanced-grid gap-3">
-              <div className="space-y-1"><FieldLabel>{t('quality')}</FieldLabel><div className="flex flex-wrap gap-1">{([['draft', t('draft')], ['standard', t('standard')], ['max', t('max')]] as const).map(([value, label]) => <Chip key={value} active={(config.qualityTier || 'standard') === value} onClick={() => updateConfig({ qualityTier: value, qualityLevel: value })}>{label}</Chip>)}</div></div>
               <div className="space-y-1"><FieldLabel>{t('variants')}</FieldLabel><div className="flex gap-1">{[1, 2, 4].map((value) => <Chip key={value} active={numImages === value} onClick={() => setNumImages(value)}>{value}</Chip>)}</div></div>
               {resolutionOptions.length > 0 && <div className="space-y-1"><FieldLabel>{t('resolution')}</FieldLabel><NativeSelect value={config.resolution || '1K'} onChange={(value) => updateConfig({ resolution: value })} options={resolutionOptions} /></div>}
               {modelInfo?.supportsSeed !== false && <div className="space-y-1"><FieldLabel>Seed ({t('optional')})</FieldLabel><div className="flex gap-1"><Input value={seed} className="h-8 min-w-0 flex-1 text-xs font-mono" placeholder={t('automatic')} onChange={(event) => setSeed(event.target.value.replace(/\D/g, '').slice(0, 10))} /><Chip active={seedLocked} onClick={() => setSeedLocked(!seedLocked)}>{seedLocked ? t('seedLocked') : t('lockSeed')}</Chip></div></div>}
@@ -905,7 +912,7 @@ export function GenerateTab({
             </SectionCard>}
           </SectionCard>
 
-          {mode === 'one' && <SectionCard title={t('promptSent')} subtitle={translateOn && !aiEnabled && !promptManual ? `${sentLine} · ${t('translate.willTranslate')}` : sentLine} defaultOpen={false}>
+          {mode === 'one' && <SectionCard title={t('promptSent')} subtitle={translateOn && !promptManual ? `${sentLine} · ${t('translate.willTranslate')}` : sentLine} defaultOpen>
             {sessionPrompts.length > 0 && (
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-[10px] uppercase tracking-wider text-(--ui-text-quaternary)">{t('sessionPrompts')}:</span>
@@ -914,15 +921,7 @@ export function GenerateTab({
                 ))}
               </div>
             )}
-            {aiEnabled && preview ? <Textarea aria-label={t('finalPrompt')} value={preview.result} rows={5}
-              onChange={event => setSuggestion({ ...preview, result: event.target.value })} /> : <PromptPanel value={prompt} onChange={(value) => { setPromptTouched(true); setPrompt(value) }} onOptimize={promptManual || promptTouched ? () => {
-              if (optimizingRef.current) return
-              optimizingRef.current = true
-              setOptimizing(true)
-              void rest<{ result: string }>('/llm/optimize', 'POST', { prompt, description: config.description, toolTarget: model, aspectRatio: config.aspectRatio, references: refs.map(referenceMeta) })
-                .then(data => { if (latestSource.current?.config === config && latestSource.current.prompt === prompt) setPrompt(data.result) }).catch(error => host.notifyError(error, t('optimizePrompt')))
-                .finally(() => { optimizingRef.current = false; setOptimizing(false) })
-            } : undefined} onResetAuto={() => { setPromptTouched(false); setPromptManual(false); setPrompt('') }} promptTouched={promptTouched} optimizing={optimizing} disabled={alerts.blocking.length > 0} toolTarget={model || 'generic'} magnificHelpers={magnificReady} readOnly={!promptManual} onEditManual={() => { setPromptManual(true); setPromptTouched(true) }} />}
+            <PromptPanel value={prompt} placeholder={t('sentPromptHint')} onChange={(value) => { setPromptManual(true); setPromptTouched(true); setPrompt(value) }} onOptimize={() => void getSuggestion()} onResetAuto={() => { setPromptTouched(false); setPromptManual(false); setPrompt('') }} promptTouched={promptTouched} optimizing={optimizing} disabled={alerts.blocking.length > 0} toolTarget={model || 'generic'} magnificHelpers={magnificReady} onEditManual={() => { setPromptManual(true); setPromptTouched(true) }} />
           </SectionCard>}
         </div>
 
@@ -939,7 +938,7 @@ export function GenerateTab({
           {mode === 'one' && generateDisabled && generateDisabledReason && <p id="if-generate-disabled-reason" className="text-[10.5px] text-(--ui-text-tertiary)">{generateDisabledReason}</p>}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-(--ui-text-tertiary)">
             {budgetLimit !== null && <span className="tabular-nums">{t('budgetUsage', { spent: formatUsd(spentThisMonth), limit: formatUsd(budgetLimit) })}</span>}
-            {config.outputGoal === 'prompt' && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copyText(aiEnabled && preview ? preview.result : prompt)}>{t('copyPrompt')}</Button>}
+            {config.outputGoal === 'prompt' && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copyText(prompt)}>{t('copyPrompt')}</Button>}
             {mode === 'one' && <span className="ml-auto"><KbdGroup keys={['Ctrl', 'Enter']} size="sm" /></span>}
           </div>
           {budgetExceeded && budgetLimit !== null && estimateUsd !== null && (
@@ -1020,7 +1019,7 @@ export function GenerateTab({
             )})}
           </div>
         )}
-        {pendingAction && <PreGenSummary action={pendingAction} onConfirm={() => void startGenerate()} onCancel={() => setPendingAction(null)} modelLabel={modelInfo?.display || model} promptPreview={aiEnabled && preview ? preview.result : prompt} refCount={refs.length} aspectRatio={aiEnabled && preview ? preview.effective.aspectRatio : config.aspectRatio} warnings={alerts.warnings.length} skipConfirm={skipConfirm} onSkipChange={setSkipConfirm} title={t('confirmGeneration')} optimizeTitle={t('optimizePrompt')} cancel={t('cancel')} generate={t('generate')} optimize={t('optimize')} dontAskAgain={t('dontAskAgain')} refsLabel={t('refsLabel')} warningsLabel={t('warnings')} cleanZones={config.cleanZones} cleanZonesSuppressed={cleanZonesSuppressed} />}
+        {pendingAction && <PreGenSummary action={pendingAction} onConfirm={() => void startGenerate()} onCancel={() => setPendingAction(null)} modelLabel={modelInfo?.display || model} promptPreview={prompt} refCount={refs.length} aspectRatio={config.aspectRatio} warnings={alerts.warnings.length} skipConfirm={skipConfirm} onSkipChange={setSkipConfirm} title={t('confirmGeneration')} optimizeTitle={t('optimizePrompt')} cancel={t('cancel')} generate={t('generate')} optimize={t('optimize')} dontAskAgain={t('dontAskAgain')} refsLabel={t('refsLabel')} warningsLabel={t('warnings')} cleanZones={config.cleanZones} cleanZonesSuppressed={cleanZonesSuppressed} />}
         {lastResult?.warnings?.map((warning) => <p key={warning} role="status" className="text-xs text-(--ui-yellow)">{warning}</p>)}
         {activeJobId && <JobProgress jobId={activeJobId} modelLabel={modelInfo?.display || model} onJobReplaced={setActiveJobId} onDismiss={() => setActiveJobId(null)} onDone={onJobDone} onStatus={(job) => setEndedJobId(['failed', 'cancelled', 'interrupted'].includes(job.status) ? job.id : null)} />}
         {stageIsEmpty && (

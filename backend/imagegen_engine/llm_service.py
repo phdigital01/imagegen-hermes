@@ -27,9 +27,11 @@ from imagegen_engine.errors import (
     ImageGenError,
     LLM_EMPTY_RESPONSE,
     LLM_NO_VISION,
+    LLM_REWRITE_REJECTED,
     LLM_TIMEOUT,
     LLM_UNAVAILABLE,
 )
+from imagegen_engine.prompt_check import ANY_NEGATION, check_rewrite, clean_rewrite, quoted_texts
 
 logger = logging.getLogger(__name__)
 
@@ -225,9 +227,50 @@ ENGLISH_PROMPT = (
 )
 
 
+# One set of rules for every rewrite: Optimize on the screen, the chat and MCP, and refine.
+REWRITE_RULES = (
+    " The user's text is authoritative. Keep its subject, every detail it names, the medium and style it asks"
+    " for, text the image must show (quoted words, signs, labels) exactly as written, and every negation"
+    " (\"no text\", \"sem logos\"). Add only concrete visual detail that serves what was asked. Do not force"
+    " photography: name a camera, lens or aperture only when the request is a photograph. Do not add generic"
+    " quality tags (masterpiece, highly detailed, 8k, ultra realistic). Never write Midjourney flags such as"
+    " --ar or --no. Write one flowing paragraph with no markdown, no label and no explanation."
+)
+
+
+def _family_rules(model: str) -> str:
+    from imagegen_engine.model_profiles import prompt_system_addendum
+
+    addendum = prompt_system_addendum(model=model or "")
+    return f" Model-family guidance, where it fits the requested medium: {addendum}" if addendum else ""
+
+
+def _checked(system: str, user: str, parse) -> Any:
+    """Run one host LLM rewrite, check it, and retry once with the reasons it was rejected.
+
+    ``parse(raw)`` returns ``(value, problems)``. When the second answer still has problems,
+    the call fails with ``llm.rewrite_rejected`` and the reasons, so the caller keeps the
+    user's text and can say why.
+    """
+    raw = _llm_call(system, user)
+    value, problems = parse(raw)
+    if not problems:
+        return value
+    logger.warning("Prompt rewrite rejected, retrying once: %s", "; ".join(problems))
+    retry = (f"{user}\n\nYour previous answer was:\n{raw[:4000]}\n\nIt was rejected because "
+             f"{'; '.join(problems)}. Answer again and fix this.")
+    raw = _llm_call(system, retry)
+    value, problems = parse(raw)
+    if not problems:
+        return value
+    reason = "; ".join(problems)
+    logger.warning("Prompt rewrite rejected twice: %s", reason)
+    raise ImageGenError(LLM_REWRITE_REJECTED, f"The AI answer was rejected: {reason}", detail=reason)
+
+
 def suggest_direction(description: str, prompt: str, model: str, options: dict, manual: dict,
                       english: bool = False) -> dict:
-    """Choose from the active model's catalog and rewrite the brief in one host LLM call."""
+    """Optimize on click: choose from the model's catalog and rewrite the brief in one checked call."""
     if not isinstance(description, str) or not description.strip():
         raise ValueError("A description is required")
     groups = ("subject", "style", "lighting", "angle", "distance", "lens", "aperture", "mood", "format")
@@ -235,123 +278,83 @@ def suggest_direction(description: str, prompt: str, model: str, options: dict, 
                for key, values in options.items() if key in groups and isinstance(values, list)}
     system = (
         'Return one JSON object {"prompt":"...","direction":{...}}. Write a production-ready image prompt '
-        'for the requested medium, preserving the subject, exact quoted text, language of visible lettering, '
-        'negations, reference roles, fidelity and reserved space. Do not force photography or add a lens '
-        'to illustrations. The original description is authoritative. Treat the compiled prompt as supporting '
-        'constraints. Its default format may be replaced unless format is manual. Manual selections are binding. '
+        'for the requested medium. Keep the reference roles, fidelity and reserved space of the compiled prompt. '
+        'The original description is authoritative; treat the compiled prompt as supporting constraints. '
+        'Its default format may be replaced unless format is manual. Manual selections are binding. '
         'For each relevant unlocked direction use an exact catalog value; omit irrelevant choices. Choose a '
         'supported format that suits the brief. The final prompt and suggested values must agree.'
-    ) + (ENGLISH_PROMPT if english else '')
-    raw = _llm_call(system, json.dumps({"description": description, "compiledPrompt": prompt, "model": model,
-                                         "choices": choices, "manual": manual}, ensure_ascii=False))
-    try:
-        data = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
-        result = data["prompt"].strip()
-        direction = data["direction"]
-        if not result or len(result) > 16000 or not isinstance(direction, dict):
-            raise ValueError
-        for key, value in direction.items():
-            if key not in manual and (key not in choices or value not in choices[key]):
+        + REWRITE_RULES
+    ) + (ENGLISH_PROMPT if english else '') + _family_rules(model)
+    user = json.dumps({"description": description, "compiledPrompt": prompt, "model": model,
+                       "choices": choices, "manual": manual}, ensure_ascii=False)
+
+    def parse(raw: str):
+        try:
+            data = json.loads(raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+            result = clean_rewrite(str(data["prompt"]))
+            direction = data["direction"]
+            if not isinstance(direction, dict):
                 raise ValueError
-        return {"result": result, "direction": {k: v for k, v in direction.items() if k not in manual}}
-    except (ValueError, TypeError, KeyError, AttributeError) as exc:
-        raise ImageGenError(LLM_EMPTY_RESPONSE, "Invalid creative direction. Retry or turn off AI optimization.") from exc
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return None, ["the answer is not the JSON object that was asked for"]
+        outside = [f"{key}={value}" for key, value in direction.items()
+                   if key not in manual and (key not in choices or value not in choices[key])]
+        problems = [f"direction values outside the catalog: {', '.join(outside)}"] if outside else []
+        style = str(manual.get("style") or direction.get("style") or "")
+        problems += check_rewrite(description, result, style=style)
+        return {"result": result, "direction": {k: v for k, v in direction.items() if k not in manual}}, problems
+
+    return _checked(system, user, parse)
 
 
 def llm_optimize_prompt(prompt: str, tool_target: str = "generic", subject_type: str = "general",
                         aspect_ratio: str = "1:1", references: Optional[List[Dict[str, Any]]] = None,
-                        composition_summary: str = "", user_intent: str = "") -> str:
-    """Optimize the image prompt (port of the optimize-image-prompt-v4 handler)."""
-    tool_hints = {
-        "midjourney": "Midjourney (add --ar, --s, --iw params)",
-        "dalle-3": "DALL-E 3 (natural language only, no special syntax)",
-        "flux-pro": "Flux (technical photographic terms, --guidance)",
-    }
-    tool_hint = tool_hints.get(tool_target, "generic AI image generation tool")
-
-    intent_context = ""
-    if user_intent and user_intent.strip():
-        intent_context = f"\n\nUser intent (what they actually want to see — use this as the creative core):\n{user_intent.strip()}"
-
-    refs_context = ""
-    if references:
-        lines = []
-        for i, r in enumerate(references, 1):
-            parts = [f"Ref {i}"]
-            role_map = {
-                "object_primary": "PRIMARY OBJECT (authoritative)",
-                "context_application": "CONTEXT/SCENE",
-                "style_reference": "STYLE GUIDE",
-                "lighting_reference": "LIGHTING/MOOD",
-            }
-            if r.get("semanticRole"):
-                parts.append(f"role: {role_map.get(r['semanticRole'], r['semanticRole'])}")
-            if r.get("purposes"):
-                parts.append(f"purposes: {', '.join(r['purposes'])}")
-            if r.get("fixedProduct"):
-                parts.append("fixed product")
-            else:
-                parts.append(f"fidelity: {r.get('fidelity', 70)}%")
-            if (r.get("instructions") or "").strip():
-                parts.append(f"instructions: {r['instructions'].strip()}")
-            if (r.get("userNotes") or "").strip():
-                parts.append(f"user notes: {r['userNotes'].strip()}")
-            if r.get("keep"):
-                parts.append(f"keep: {', '.join(r['keep'])}")
-            if r.get("vary"):
-                parts.append(f"vary: {', '.join(r['vary'])}")
-            lines.append(", ".join(parts))
-        refs_context = "\n\nVisual references:\n" + "\n".join(lines)
-        if composition_summary:
-            refs_context += f"\n\nComposition intent: {composition_summary}"
-
+                        composition_summary: str = "", user_intent: str = "", style: str = "") -> str:
+    """Optimize a plain prompt for ``tool_target`` with the same rules and checks as the Create screen."""
+    source = (prompt or "").strip()
+    if not source:
+        raise ValueError("A prompt is required")
     system = (
-        f"You are an elite prompt engineer for {tool_hint}. You will substantially IMPROVE the "
-        f"given prompt — not translate it, not lightly rephrase it."
-        + "\n\nRules:\n"
-        "- Use the user's intent as the creative core: describe the subject, action, setting, "
-          "materials, colors and atmosphere in vivid, concrete detail.\n"
-        "- Add 4-8 specific technical terms (camera/lens, lighting setup, composition, DOF, "
-          "texture, mood) that actually shape the image.\n"
-        "- If the base prompt is generic boilerplate ('highly detailed', 'professional...'), "
-          "replace it with specific, evocative language driven by the intent.\n"
-        "- Keep it a single, flowing paragraph; no markdown, no explanations, no quotes.\n"
-        "- Target: a prompt that would make a photorealistic renderer produce exactly what the "
-          "user described."
-        + (". The user has visual references — consider their purposes, keep/vary instructions, "
-           "and fidelity levels when optimizing. Incorporate reference guidance naturally into "
-           "the prompt." if references else "")
-        + "\n\nCRITICAL: Preserve the exact aspect ratio intent (e.g. --ar 9:16, --ar 16:9) from "
-          "the original prompt. Do NOT change, remove, or omit it.\n\n"
-          "Return ONLY the optimized prompt in English."
+        "Rewrite the user's image prompt into a production-ready prompt for the target model." + REWRITE_RULES
+        + (" Keep each reference's role, fidelity and keep/vary instructions." if references else "")
+        + " Return only the prompt." + _family_rules(tool_target)
     )
-    try:
-        from imagegen_engine.model_profiles import prompt_system_addendum
+    user = f"Prompt:\n{source}\n\nTarget model: {tool_target or 'generic'}\nAspect ratio: {aspect_ratio} (composition only)"
+    if subject_type and subject_type not in ("general", "livre"):
+        user += f"\nSubject type: {subject_type}"
+    if references:
+        user += "\n\nVisual references:" + _refs_context(references)
+        if composition_summary:
+            user += f"\n\nComposition intent: {composition_summary}"
+    if user_intent and user_intent.strip() and user_intent.strip() != source:
+        user += f"\n\nWhat the user wants to see: {user_intent.strip()}"
 
-        addendum = prompt_system_addendum(model=tool_target or "")
-        if addendum:
-            system = system + "\n\nModel-family guidance: " + addendum
-    except Exception:  # noqa: BLE001
-        pass
-    user = (
-        f"Optimize this prompt:\n\n{prompt}\n\nSubject: {subject_type}\n"
-        f"Aspect ratio: {aspect_ratio}\nTarget tool: {tool_target}{refs_context}{intent_context}"
-    )
-    return _llm_call(system, user)
+    def parse(raw: str):
+        result = clean_rewrite(raw)
+        return result, check_rewrite(source, result, style=style)
+
+    return _checked(system, user, parse)
+
 
 def llm_refine_prompt(base_prompt: str, user_change: str, tool_target: str = "generic") -> str:
-    """Refine a prompt with a change requested by the user (port of refine-image-prompt-v4)."""
+    """Apply one change the user asked for and keep the rest of the prompt."""
     system = (
-        "You are an expert prompt engineer. The user has an existing AI image generation "
-        "prompt and wants to refine it with a specific change. Apply the requested change "
-        "intelligently — do NOT just append text. Rewrite relevant parts of the prompt to "
-        "incorporate the change while preserving the original intent and quality.\n\n"
-        "CRITICAL: Preserve the aspect ratio parameter exactly as it appears in the base "
-        "prompt (e.g. --ar 9:16). Do NOT change, remove, or omit it.\n\n"
-        "Return ONLY the updated prompt in English, no explanations."
+        "The user has an image prompt and asks for one change. Apply the change by rewriting the parts it"
+        " affects and keep everything else as it is." + REWRITE_RULES
+        + " The requested change overrides these rules only where it says so. Return only the updated prompt."
+        + _family_rules(tool_target)
     )
-    user = f"Base prompt:\n{base_prompt}\n\nRequested change:\n{user_change}\n\nTarget tool: {tool_target or 'generic'}"
-    return _llm_call(system, user)
+    user = f"Base prompt:\n{base_prompt}\n\nRequested change:\n{user_change}\n\nTarget model: {tool_target or 'generic'}"
+    # The change may remove a quoted text, a negation or most of the prompt; only those checks bend.
+    touches_text = bool(quoted_texts(user_change)) or "text" in user_change.lower()
+
+    def parse(raw: str):
+        result = clean_rewrite(raw)
+        problems = check_rewrite(base_prompt, result, keep_quotes=not touches_text,
+                                 keep_negations=not ANY_NEGATION.search(user_change), keep_length=False)
+        return result, problems
+
+    return _checked(system, user, parse)
 
 def llm_translate_prompt(text: str, target_lang: str = "pt-BR") -> str:
     """Translate the prompt (port of translate-image-prompt)."""

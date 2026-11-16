@@ -806,7 +806,10 @@ def _generate_via_registered_or_fal(
                     lambda: prov.generate(**kwargs),
                 )
                 if isinstance(res, dict) and not res.get("success"):
-                    msg = str(res.get("error") or f"Provider {provider} failed")
+                    kind = str(res.get("error_type") or "").strip()
+                    msg = str(res.get("error") or "").strip() or f"no reason given (result keys: {', '.join(sorted(res))})"
+                    if kind and kind not in msg:
+                        msg = f"{msg} [{kind}]"
                     raise ImageGenError(PROVIDER_FAILED, msg, provider=provider, detail=msg) from None
                 results.append(_provider_result_to_url(res))
                 used = res.get("model") if isinstance(res, dict) else None

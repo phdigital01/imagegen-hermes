@@ -225,13 +225,14 @@ def imagegen_passport(image_urls: list[str]) -> str:
 def imagegen_optimize(prompt: str, subject_type: str = "general",
                       aspect_ratio: str = "1:1", tool_target: str = "generic",
                       references: list[dict] | None = None,
-                      composition_summary: str = "", user_intent: str = "") -> str:
-    """Optimize an image prompt (substantial improvement, not translation).
+                      composition_summary: str = "", user_intent: str = "", style: str = "") -> str:
+    """Optimize an image prompt with the same rules and checks as the Create screen.
 
-    Rewrites the prompt with photography-direction quality for a given subject
-    kind and aspect ratio, targeting the model family of ``tool_target``.
-    Use when the user supplies a plain prompt that would benefit from
-    production-grade language before ``imagegen_generate``.
+    Adds concrete visual detail for the model family of ``tool_target`` and keeps
+    the subject, the requested medium or ``style``, quoted text and negations.
+    It never forces photography. A rewrite that breaks those rules is retried once
+    and otherwise fails with the reason, so the caller keeps the original prompt.
+    Use only when the user asks to optimize; otherwise send their prompt as written.
     """
     return llm_service.llm_optimize_prompt(
         prompt=prompt,
@@ -241,6 +242,7 @@ def imagegen_optimize(prompt: str, subject_type: str = "general",
         references=references,
         composition_summary=composition_summary,
         user_intent=user_intent,
+        style=style,
     )
 
 

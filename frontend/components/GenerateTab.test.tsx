@@ -261,23 +261,43 @@ describe('GenerateTab — generate disabled with a visible reason', () => {
     expect(screen.getByText('Yellow umbrella', { selector: 'p, div' })).toBeTruthy()
   })
 
-  it('uses the reviewed AI prompt and suggested format exactly once', async () => {
+  it('optimizes only on click and uses the proposal only after Accept', async () => {
     api.rest.mockImplementation(async (path: string) => path === '/llm/optimize'
       ? { result: 'An umbrella in the rain', direction: { format: '16:9' } }
       : { prompt: 'Umbrella' })
-    render(<Harness config={{ ...baseConfig, description: 'Umbrella', optimizeOnGenerate: true }} />)
+    render(<Harness config={{ ...baseConfig, description: 'Umbrella' }} />)
     const generate = screen.getByRole('button', { name: /^Generate with / }) as HTMLButtonElement
     await waitFor(() => expect(generate.disabled).toBe(false))
+    expect(api.rest.mock.calls.filter(([path]) => path === '/llm/optimize')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Optimize with AI' }))
+    const proposed = await screen.findByRole('textbox', { name: 'Proposed prompt' }) as HTMLTextAreaElement
+    expect(proposed.value).toBe('An umbrella in the rain')
+    expect(generate.disabled).toBe(true)
+    fireEvent.change(proposed, { target: { value: 'An umbrella in a garden' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use this prompt' }))
+    await waitFor(() => expect(generate.disabled).toBe(false))
     fireEvent.click(generate)
-    await screen.findByText('An umbrella in the rain', { selector: 'p, div' })
-    fireEvent.click(screen.getByRole('button', { name: /^See the text that will be sent/ }))
-    const reviewed = screen.getByRole('textbox', { name: 'Final prompt' })
-    fireEvent.change(reviewed, { target: { value: 'An umbrella in a garden' } })
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
     await waitFor(() => expect(api.submitJob).toHaveBeenCalledWith(expect.objectContaining({
       prompt: 'An umbrella in a garden', aspectRatio: '16:9'
     })))
     expect(api.rest.mock.calls.filter(([path]) => path === '/llm/optimize')).toHaveLength(1)
+  })
+
+  it('keeps the original text when the proposal is discarded', async () => {
+    api.rest.mockImplementation(async (path: string) => path === '/llm/optimize'
+      ? { result: 'An umbrella in the rain', direction: {} }
+      : { prompt: 'Umbrella' })
+    render(<Harness config={{ ...baseConfig, description: 'Umbrella' }} />)
+    const generate = screen.getByRole('button', { name: /^Generate with / }) as HTMLButtonElement
+    await waitFor(() => expect(generate.disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Optimize with AI' }))
+    await screen.findByRole('textbox', { name: 'Proposed prompt' })
+    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }))
+    expect(screen.queryByRole('textbox', { name: 'Proposed prompt' })).toBeNull()
+    fireEvent.click(generate)
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
+    await waitFor(() => expect(api.submitJob).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'Umbrella' })))
   })
 
   it('enables Generate when the image is described and the prompt exists', () => {

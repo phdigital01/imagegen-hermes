@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.8.0
+
+- Generate: your prompt is sent as you write it. The options you pick add only short English
+  phrases (a style, a light, an angle). Before, the default choices added photography terms,
+  quality tags such as "highly detailed" and Portuguese option labels to every prompt, and a
+  watercolor or pixel-art request could still get a lens and an aperture. The subject type no
+  longer adds text, and no negative prompt is added for you: only the one you write is sent, in
+  its own field where the model has one and as "Avoid: …" elsewhere. Saved drafts and recipes open
+  with the same choices.
+- Generate: **Optimize with AI** runs only when you click it, and **Generate** never calls the AI.
+  It proposes a prompt next to yours; **Use this prompt** applies it and **Keep mine** discards it.
+  Generate waits while a proposal is open. **See the text that will be sent** is open by default and
+  you can edit the text there.
+- Optimize: one set of rules for the screen, refine and the MCP tool, adapted to the target model's
+  family, with no Midjourney flags and no photography forced on other styles. Every answer is
+  checked: it must keep quoted text, every negation ("no text", "sem logos") and the chosen style.
+  A failing answer is retried once with the reason, then refused, and your text stays as it was.
+- Errors: failures show the real reason. Before, a failed Optimize said only that the Hermes model
+  was unavailable, and an invalid answer from the model read as an empty response. Image providers
+  of Hermes now report their own error and its type.
+- Advanced: the quality choice (draft, standard, max) is gone. It only added tags to the prompt and
+  no provider received it; resolution and quality stay in each model's own settings.
+
 ## 1.7.0
 
 - Providers: **Local server**. Set the address of an image server on your own machine in

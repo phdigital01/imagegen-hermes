@@ -1,7 +1,7 @@
 {
-  "version": "1.7.0",
-  "sha256": "f3b006fa20274c779152ea6430768f43ccbc57a986dc7edddc7f2cf3de43ca60",
-  "bytes": 2084521,
+  "version": "1.8.0",
+  "sha256": "2c2e28118ea3d10eef83eb70a5b68b6a78e470eb15e850b135d71ba3324b0464",
+  "bytes": 2085545,
   "imports": [
     "@hermes/plugin-sdk",
     "react",
@@ -9,7 +9,7 @@
   ],
   "sources": {
     "frontend/access.ts": "f5052a387e6832d24925ae5382cfe64ffbf597381fd47af64521d9ecc3742b79",
-    "frontend/api.ts": "fffa540e132017903992c3331b246eaa9d2fef2abf8db6bd0cd40bcbb632e106",
+    "frontend/api.ts": "f76d1df374d43e1854fee2d771c3ee27a583b57a5159650852d854199da68dc1",
     "frontend/chat.ts": "7a58df565e6b49daa7553ed1896c676b6d6d0f397416e382ce03853ad39df58f",
     "frontend/components/ActiveJobPill.tsx": "a7f40dad552d8e194f8bbb13536258e000fd663cf000e95f946dc513d125fec6",
     "frontend/components/BatchGenerate.tsx": "9f325c0082c5f49d5d5ca846e5b78404e09795752975ee63a9f98bdca9a0c2ac",
@@ -19,7 +19,7 @@
     "frontend/components/DirectionStudio.tsx": "876789c7987039695018dd90e01c55d7d4c935a0cf63f9710eff6f47a18470cd",
     "frontend/components/EditTab.tsx": "ffb47317bbb87a12f757131d9f6c2ea80f45af89f4c9d947b69aee47ef139f70",
     "frontend/components/GalleryTab.tsx": "da8a334039365e8674d3ef264a9e1c40af30aec392c49fcb95505fa9cc0104d2",
-    "frontend/components/GenerateTab.tsx": "342ebae8b6f9c733e73ee2e38a834b47e551b453ea691357769a61988a36cb67",
+    "frontend/components/GenerateTab.tsx": "e7492350343a6b94d87c6db591878ae9857ad17710c9e3bbd9d43bfc3e673301",
     "frontend/components/MaskCanvas.tsx": "4b599810ae384059368f9e60a830881a400cf53bb6b6aa06e6d1e02acce3932f",
     "frontend/components/ModelCatalogModal.tsx": "8e8fe7e3f163a394043b61063dbbc6ea146cb9fe469c9f14a94e690f13d4a16b",
     "frontend/components/PreGenSummary.tsx": "e2de8411bfb499aa7cd4988bd66d5e1899afdc8ebf91a616e732697884cd52fa",
@@ -33,16 +33,16 @@
     "frontend/components/TextSafeAreaPicker.tsx": "c9ce9f6ddbb66fcabe127f0a6f9b54a82562c28cb00505ffeabfd013b9b8d11c",
     "frontend/components/ui-helpers.tsx": "01213ef98bcbc96b651ec777ae5a57eaffe9cb0773547cae4e513f6b5469c778",
     "frontend/directionText.ts": "0062a47581dcba1246da9cb48f6aa5c42ec676c85a7fc141cc440af01b70df51",
-    "frontend/i18n.ts": "4267a273f0ae60ee1fc91a748cbdcb37ca72430efbc16238c3bb90cb6585cc9c",
+    "frontend/i18n.ts": "2a3790346fd15ab4ab8964076e0a2c80dd8a69d19b76283826d487ac3b9cbe06",
     "frontend/imagegen.css": "cd35345aec2057b32f6926e6ab921776d748a6240bdb897f92aa55c06b20a103",
     "frontend/jobEvents.ts": "6ad89bcbf7c7d2cce819ef154ec6ae007a56649b322b53893f014eb5d09787ab",
     "frontend/jobFailure.ts": "481b6bcca70be5a1c06b0ec17431c7c4a532ffd374095e38b6c478864f6ac1b6",
     "frontend/navigation.ts": "93f26b3573012fd0f516c10fc07f66b8a8b24e8eaf59906034d6f19b97941aec",
     "frontend/plugin.tsx": "1c1dd533f6f0cfbc5e8b7ee0d1643e1acc72512cae44a731811de65d952e1bff",
-    "frontend/presets.ts": "7297fa2f36b5e2d1acdeca292246a2b2bd9691db4dc9e51582e95e63d7dd8649",
+    "frontend/presets.ts": "ba852e3cb154803cd56a4ef950537984e3b13db8298c430c0ccc4cfd682d8dae",
     "frontend/standalone.css": "aee195a13eb3bc1f0c8e17b1197a3949aee66e55bea18a487d14d75d5b343353",
     "frontend/standalone.ts": "4eedc50191e4129ebd3bee971f81d51d4018b2a9352178457184cef4c72fb039",
-    "frontend/types.ts": "1a53aac85b43e03cf067f3e1650793461ddc7f4886657e95bcccd6fe4d6ca6dc",
+    "frontend/types.ts": "458a8a75cc6de7d87f2f9bca549add6a9969313821f6187d779fd943513fa44c",
     "frontend/virtual-modules.d.ts": "55dc9db180cef6e540f5e82803b9828c4e90dd1bcf3e6137213fc2819321efdc"
   }
 }

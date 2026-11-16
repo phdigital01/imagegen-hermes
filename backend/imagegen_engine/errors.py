@@ -58,6 +58,7 @@ LLM_UNAVAILABLE = "llm.unavailable"                    # params: detail (optiona
 LLM_NO_VISION = "llm.no_vision_provider"               # params: detail
 LLM_EMPTY_RESPONSE = "llm.empty_response"              # params: detail
 LLM_TIMEOUT = "llm.timeout"                            # params: detail
+LLM_REWRITE_REJECTED = "llm.rewrite_rejected"          # params: detail (what the AI answer broke)
 VISION_UNAVAILABLE = LLM_NO_VISION                     # alias — same code, semantic name
 VISION_EMPTY = LLM_EMPTY_RESPONSE                      # alias
 
