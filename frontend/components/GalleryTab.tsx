@@ -1,3 +1,4 @@
+import { GalleryCheck } from './Delivery'
 /**
  * ImageGen — unified gallery tab.
  * Single library surface over the backend feed: generated (history) and saved
@@ -547,6 +548,7 @@ export function GalleryTab({
                 <div className="flex h-40 items-center justify-center text-(--ui-text-tertiary)">{t('noResult')}</div>
               )}
             </div>
+            <GalleryCheck id={galleryIdFor(selected)} />
             {selected.images.length > 1 && (
               <div className="flex flex-wrap gap-1.5">
                 {selected.images.map((image, index) => (

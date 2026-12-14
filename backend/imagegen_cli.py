@@ -28,6 +28,8 @@ area) fixes that area and ``--whole`` takes the model's whole answer. Batch line
 from __future__ import annotations
 
 import argparse
+import contextvars
+import hashlib
 import io
 import json
 import os
@@ -67,20 +69,23 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--aspect", default="1:1", help="aspect ratio such as 1:1, 4:5 or 16:9 (default 1:1)")
     parser.add_argument("--provider", default="", help="provider id; default: ImageGen's own choice")
     parser.add_argument("--model", default="", help="model id; default: the provider's default model")
-    parser.add_argument("--resolution", default="1K", help="1K, 2K or 4K where the model offers it")
+    parser.add_argument("--resolution", default="1K", help="1K, 2K, 4K or 8K where the model offers it")
     parser.add_argument("--count", type=int, default=1, help="number of images (default 1)")
     parser.add_argument("--out", type=Path, help="folder that receives a copy of each image")
     parser.add_argument("--name", default="imagegen", help="file name stem (default imagegen)")
     parser.add_argument("--replace", action="store_true",
                         help="overwrite the file of the same name; with --batch, generate existing files again")
-    parser.add_argument("--label", default="", help="client or project recorded with this run's spend")
+    parser.add_argument("--campaign", default="", help="campaign name recorded with this run's spend")
+    parser.add_argument("--vision-review", action="store_true",
+                        help="send the output, prompt and up to three references to Hermes vision (may incur costs)")
+    parser.add_argument("--doctor", action="store_true", help="check installed Hermes interfaces without generating")
+    parser.add_argument("--label", "--client", default="", help="client or project recorded with this run's spend")
     parser.add_argument("--spend", action="store_true", help="print this month's spend by label and exit")
     parser.add_argument("--ref-max-side", type=int, default=_REF_MAX_SIDE,
                         help=f"reduce longer references to this side before sending; 0 sends them as they are "
                              f"(default {_REF_MAX_SIDE})")
     parser.add_argument("--retries", type=int, default=0,
-                        help="extra attempts after a provider failure, with a growing wait; each attempt may be "
-                             "billed (default 0)")
+                        help="extra attempts before billable submission only, with a growing wait (default 0)")
     # Kept only to explain the move to ``hermes -p``; the plugin never loads a profile itself.
     parser.add_argument("--profile", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--batch", type=Path, help="a JSONL file with one generation per line, run at the same time")
@@ -97,9 +102,9 @@ def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         parser.error("--batch takes the image to edit from the file")
     if (args.mask or args.whole) and not (args.edit or args.batch):
         parser.error("--mask and --whole need --edit")
-    reads_only = args.list is not None or args.spend
+    reads_only = args.list is not None or args.spend or args.doctor
     if not reads_only and not (args.prompt or args.prompt_file or args.batch):
-        parser.error("one of --prompt, --prompt-file, --batch, --list or --spend is required")
+        parser.error("one of --prompt, --prompt-file, --batch, --list, --doctor or --spend is required")
     if not reads_only and args.out is None:
         parser.error("--out is required to generate")
 
@@ -225,7 +230,7 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
 
 def _generate(args: argparse.Namespace) -> Dict[str, Any]:
     prompt = args.prompt_file.read_text(encoding="utf-8") if args.prompt_file else args.prompt
-    return _generate_one(args, prompt, args.ref, args.aspect, args.out, args.name, args.label, args.edit, args.mask)
+    return _generate_one(args, prompt, args.ref, args.aspect, args.out, args.name, args.label, args.edit, args.mask, args.campaign)
 
 
 def _resolve_provider(args: argparse.Namespace) -> tuple[str, str]:
@@ -247,31 +252,87 @@ def _resolve_provider(args: argparse.Namespace) -> tuple[str, str]:
     return provider, model
 
 
+def _run_cli_job(args, kind, body, out, name, run):
+    """Keep accepted requests recoverable, including when the provider times out."""
+    from imagegen_engine import billing, store
+    from imagegen_engine.errors import ImageGenError, JOB_INTERRUPTED
+    from imagegen_engine.jobs import Job
+
+    job = Job(kind)
+    job.payload = body
+    job.status = "running"
+    job.started = time.time()
+    if args.batch:
+        # A batch is resumed by output stem, just like the existing file skip rule.
+        key = os.path.normcase(str((out / name).resolve()))
+        job.client_request_id = "cli-" + hashlib.sha256(key.encode()).hexdigest()
+        with store._file_lock(store.jobs_file()):
+            prior = next((r for r in store.load_job_records()
+                          if r.get("clientRequestId") == job.client_request_id), None)
+            if prior and (not args.replace or prior["status"] in ("running", "queued", "recovering")):
+                raise ImageGenError(JOB_INTERRUPTED,
+                                    f"Check job {prior['id']} before requesting a new generation. "
+                                    "Use --replace only for an intentional new request.", job_id=prior["id"])
+            store.save_job_record(job.to_record())
+
+    submitted = False
+
+    def mark_submitted():
+        nonlocal submitted
+        if not submitted:
+            store.save_job_record(job.to_record())
+            submitted = True
+
+    token = billing.before_submit.set(mark_submitted)
+    try:
+        for attempt in range(max(0, args.retries) + 1):
+            try:
+                result = run(job)
+                break
+            except Exception as exc:
+                if submitted or job.remote or job.result is not None:
+                    job.status = "interrupted"
+                    job.error = "Check provider status and saved images before submitting again."
+                    job.error_code = JOB_INTERRUPTED
+                    job.finished = time.time()
+                    store.save_job_record(job.to_record())
+                    raise ImageGenError(JOB_INTERRUPTED, f"{exc} (job {job.id}). {job.error}",
+                                        job_id=job.id, request_ids=[r["requestId"] for r in job.remotes],
+                                        gallery_ids=(job.result or {}).get("gallery_ids", [])) from exc
+                if not _retryable(exc) or attempt >= args.retries:
+                    if args.batch:
+                        job.status, job.client_request_id, job.finished = "failed", "", time.time()
+                        job.error = "Failed before submission."
+                        store.save_job_record(job.to_record())
+                    raise
+                time.sleep(_retry_delay(exc, attempt))
+        job.status, job.result, job.finished = "completed", result, time.time()
+        store.save_job_record(job.to_record())
+        return result, job.id
+    finally:
+        billing.before_submit.reset(token)
+
+
 def _generate_one(args: argparse.Namespace, prompt: str, refs: List[Path], aspect: str, out: Path,
-                  name: str, label: str = "", edit: Path | None = None, mask: Path | None = None) -> Dict[str, Any]:
+                  name: str, label: str = "", edit: Path | None = None, mask: Path | None = None,
+                  campaign: str = "") -> Dict[str, Any]:
     from imagegen_engine import image_input, store
-    from imagegen_engine.generation_artifacts import InlineJob, build_generation_job
+    from imagegen_engine.generation_artifacts import build_generation_job
     from imagegen_engine.operations import build_operation
 
     provider, model = _resolve_provider(args)
     body = {"prompt": prompt, "provider": provider, "model": model, "aspectRatio": aspect,
             "resolution": args.resolution, "numImages": max(1, args.count),
             "referenceImages": _store_references(refs, args.ref_max_side), "config": {"source": "cli"}}
+    body["delivery"] = {"client": label, "campaign": campaign, "vision": args.vision_review}
     if edit:
         base = _store_edit_source(edit)
         kind = "inpaint" if mask else "edit"
         body = {**body, "keepUnchanged": not args.whole, "images": [base, *body["referenceImages"]], "baseImage": base,
                 **({"maskImage": _store_edit_source(mask)} if mask else {})}
-    store.spend_label.set(label)
-    for attempt in range(max(0, args.retries) + 1):
-        try:
-            run = build_operation(kind, body) if edit else build_generation_job(body)
-            result = run(InlineJob("cli"))
-            break
-        except Exception as exc:  # noqa: BLE001 — a provider may raise its own transient error
-            if not _retryable(exc) or attempt >= args.retries:
-                raise
-            time.sleep(_retry_delay(exc, attempt))
+    run = build_operation(kind, body) if edit else build_generation_job(body)
+    with store.spend_scope(body):
+        result, job_id = _run_cli_job(args, kind if edit else "generate", body, out, name, run)
     out.mkdir(parents=True, exist_ok=True)
     files = []
     for index, image in enumerate(result.get("images") or []):
@@ -280,7 +341,8 @@ def _generate_one(args: argparse.Namespace, prompt: str, refs: List[Path], aspec
         target = _replace_target(out, name, suffix, index) if args.replace else _free_target(out, name, suffix)
         shutil.copyfile(source, target)
         files.append(str(target))
-    return {"files": files, "provider": result.get("provider", provider), "model": result.get("model", model),
+    return {"files": files, "job_id": job_id, "client": label, "campaign": campaign, "requested_model": model, "requested_aspect": aspect,
+            "deliveries": result.get("deliveries", []), "provider": result.get("provider", provider), "model": result.get("model", model),
             "references_used": result.get("references_used", 0), "gallery_ids": result.get("gallery_ids") or [],
             "warnings": result.get("warnings") or [], **({"merge": result["merge"]} if "merge" in result else {})}
 
@@ -308,7 +370,8 @@ def _read_jobs(args: argparse.Namespace) -> List[Dict[str, Any]]:
             raise SystemExit(f"ERROR [batch.invalid]: line {number} repeats the name {raw['name']!r}")
         seen.add((out, raw["name"]))
         jobs.append({"prompt": raw["prompt"], "name": raw["name"], "refs": refs, "out": out,
-                     "aspect": raw.get("aspect") or args.aspect, "label": raw.get("label") or args.label,
+                     "aspect": raw.get("aspect") or args.aspect, "label": raw.get("client") or raw.get("label") or args.label,
+                     "campaign": raw.get("campaign") or args.campaign,
                      "edit": edit, "mask": mask})
     return jobs
 
@@ -319,10 +382,11 @@ def _batch_job(args: argparse.Namespace, job: Dict[str, Any]) -> Dict[str, Any]:
     report: Dict[str, Any] = {"name": job["name"]}
     try:
         result = _generate_one(args, job["prompt"], job["refs"], job["aspect"], job["out"], job["name"], job["label"],
-                               job["edit"], job["mask"])
-        report.update(status="ok", files=result["files"], warnings=result["warnings"])
+                               job["edit"], job["mask"], job["campaign"])
+        report.update(status="ok", **result)
     except ImageGenError as exc:
-        report.update(status="failed", error=f"[{exc.code}] {exc.message}")
+        report.update(status="failed", error=f"[{exc.code}] {exc.message}",
+                      **{k: exc.params[k] for k in ("job_id", "request_ids", "gallery_ids") if k in exc.params})
     except (Exception, SystemExit) as exc:  # one bad job never stops the rest of the batch
         report.update(status="failed", error=str(exc))
     return report
@@ -342,7 +406,7 @@ def _batch(args: argparse.Namespace) -> int:
         else:
             pending.append(job)
     with ThreadPoolExecutor(max(1, args.workers)) as pool:
-        for future in as_completed([pool.submit(_batch_job, args, job) for job in pending]):
+        for future in as_completed([pool.submit(contextvars.copy_context().run, _batch_job, args, job) for job in pending]):
             report = future.result()
             counts[report["status"]] += 1
             print(json.dumps(report), flush=True)
@@ -359,6 +423,13 @@ def setup_hermes_command(parser: argparse.ArgumentParser) -> None:
 def run_hermes_command(args: argparse.Namespace) -> int:
     """``handler_fn`` of ``hermes imagegen``; Hermes has already loaded the profile chosen with ``-p``."""
     _check(args._imagegen_parser, args)
+    if not args.doctor:
+        from imagegen_engine.compatibility import diagnose
+
+        report = diagnose()
+        if not report["ok"]:
+            print(f"Hermes {report['hermes']}: check ImageGen compatibility with --doctor "
+                  f"({', '.join(report['failed'])})", file=sys.stderr)
     return _run(args)
 
 
@@ -373,6 +444,11 @@ def _run(args: argparse.Namespace) -> int:
         sys.path.insert(0, _PLUGIN_HOME)
     from imagegen_engine.errors import ImageGenError
 
+    if args.doctor:
+        from imagegen_engine.compatibility import diagnose
+        report = diagnose()
+        print(json.dumps(report, indent=2))
+        return 0 if report["ok"] else 1
     if args.spend:
         from imagegen_engine import store
 

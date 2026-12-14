@@ -1,6 +1,7 @@
 """Reserve estimated spend across processes before any billable submission."""
 from __future__ import annotations
 
+import contextvars
 import logging
 from typing import Callable, Optional, TypeVar
 
@@ -8,15 +9,22 @@ from imagegen_engine import store
 from imagegen_engine.errors import ImageGenError, MODEL_INVALID, PROVIDER_UNAVAILABLE
 
 T = TypeVar("T")
+# CLI retries may only repeat work before a submission could have been billed.
+before_submit = contextvars.ContextVar("imagegen_before_submit", default=None)
 logger = logging.getLogger(__name__)
 
 
 def run(provider: str, model: str, estimate: Optional[float], operation: Callable[[], T], *, count: int = 1) -> T:
     reservation = store.reserve_spend(provider, model, estimate, count)
+    started = False
     try:
+        callback = before_submit.get()
+        if callback is not None and provider != "local":
+            callback()
+        started = True
         result = operation()
     except BaseException as exc:
-        rejected = isinstance(exc, ImageGenError) and exc.code in (MODEL_INVALID, PROVIDER_UNAVAILABLE)
+        rejected = not started or (isinstance(exc, ImageGenError) and exc.code in (MODEL_INVALID, PROVIDER_UNAVAILABLE))
         cause = exc
         while cause is not None:
             status = getattr(cause, "status_code", None) or getattr(cause, "code", None)
@@ -32,7 +40,9 @@ def run(provider: str, model: str, estimate: Optional[float], operation: Callabl
     failed = isinstance(result, dict) and result.get("success") is False
     # The reservation already counts toward the limit if this final write fails.
     try:
-        store.settle_spend(reservation, "uncertain" if failed else "submitted")
+        reported = result.get("model") if isinstance(result, dict) else None
+        store.settle_spend(reservation, "uncertain" if failed else "submitted",
+                           reported if isinstance(reported, str) and not failed else "")
     except Exception:
         logger.exception("Could not settle spend reservation %s", reservation)
     return result

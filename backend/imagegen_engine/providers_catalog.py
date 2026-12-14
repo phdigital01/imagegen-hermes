@@ -71,9 +71,18 @@ def _ensure_providers_registered() -> None:
 
 def _list_providers() -> List[Dict[str, Any]]:
     """List image_gen providers registered in Hermes and direct API backends."""
+    from imagegen_engine import fal_catalog
+
+    with fal_catalog.catalog_view():
+        return _collect_providers()
+
+
+def _collect_providers() -> List[Dict[str, Any]]:
+    from imagegen_engine import catalog_sync
     from imagegen_engine.capabilities import resolve_capabilities
 
     _ensure_providers_registered()
+    catalog_sync.synchronize()
     out: List[Dict[str, Any]] = []
     registry_by_name: Dict[str, Any] = {}
     try:
@@ -124,6 +133,15 @@ def _list_providers() -> List[Dict[str, Any]]:
             "available": bool(gen_service._fal_key()),
             "models": fal_models,
         })
+    from imagegen_engine import openai_images
+
+    for entry in out:
+        if entry["name"] == "openai":
+            existing = {m.get("id") for m in entry["models"]}
+            entry["models"] = [*entry["models"], *(
+                {"id": mid, "display": mid.replace("gpt-image-", "GPT Image ").replace("-", " ").title().replace("Gpt", "GPT"),
+                 "resolutionOptions": [], "supportsSeed": False}
+                for mid in openai_images.models() if mid not in existing)]
     _merge_fal_catalog(out)
     out.append(_magnific_provider_entry())
     out.append(_vertex_provider_entry())
@@ -179,7 +197,8 @@ def _mark_recommended(out: List[Dict[str, Any]], registry_by_name: Dict[str, Any
     hermes_model = _hermes_image_setting("model")
     if hermes_provider == SELF_PROVIDER:
         # Chat images already go through ImageGen; its model id names the real provider.
-        hermes_provider = next((e["name"] for e in out if e.get("available") and any(
+        ordered = sorted(out, key=lambda entry: entry["name"] != "openai-codex")
+        hermes_provider = next((e["name"] for e in ordered if e.get("available") and any(
             (m.get("id") or m.get("model")) == hermes_model for m in e.get("models") or [])), "")
     for entry in out:
         ids = [m.get("id") or m.get("model") or "" for m in entry.get("models") or []]
@@ -187,6 +206,9 @@ def _mark_recommended(out: List[Dict[str, Any]], registry_by_name: Dict[str, Any
             registry_by_name.get(entry.get("name")), "default_model_id", "")
         # Hermes reads image_gen.model for FAL even when no provider is named.
         uses_hermes_model = entry.get("name") == (hermes_provider or "fal")
+        if entry.get("name") == "vertex":
+            from imagegen_engine.vertex_api import DEFAULT_MODEL
+            own_default = DEFAULT_MODEL
         candidates = [hermes_model if uses_hermes_model else "", own_default, ids[0] if ids else ""]
         entry["default_model"] = next((mid for mid in candidates if mid and mid in ids), "")
     available = {e["name"]: e for e in out if e.get("available") and e.get("default_model")}
@@ -278,10 +300,14 @@ def available_providers() -> List[Dict[str, Any]]:
 
 def resolve_target(model_id: str = "") -> Optional[Tuple[str, str]]:
     """``(provider, model)`` that serves this call: the requested model, else ImageGen's own start choice."""
-    providers = available_providers()
+    return _select_target(available_providers(), model_id)
+
+
+def _select_target(providers, model_id):
     if model_id:
-        for provider in providers:
+        for provider in sorted(providers, key=lambda p: not p.get("recommended")):
             if any((m.get("id") or m.get("model")) == model_id for m in provider["models"]):
                 return provider["name"], model_id
+        return None  # An unavailable explicit selection must never switch providers.
     chosen = next((p for p in providers if p.get("recommended")), None)
     return (chosen["name"], chosen["default_model"]) if chosen else None

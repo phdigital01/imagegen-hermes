@@ -2,10 +2,21 @@
 
 Magnific is the former Freepik platform, with generation, editing, video,
 audio, and stock APIs. This plugin currently integrates image generation and
-editing. The catalog is explicit and reviewed against endpoint contracts;
-it does not claim to expose every Magnific product or advanced parameter.
+editing. The catalog combines reviewed models and compatible v2 contracts.
+It does not claim to expose every Magnific product or advanced parameter.
 
-## Generation coverage
+## V2 generation
+
+Read the [v2 API overview](https://docs.magnific.com/api-reference/v2/overview).
+The plugin submits one image to `/v2/images/generate/{slug}` and polls
+`/v2/creations/{creation_id}`. Local references use inline base64 image objects.
+Qwen Image 3.0 and Pro take up to three references. Seedream 5.5, Mystic 2.5
+(standard, Flexible, Fluid) and GPT Image 2 Mini take up to six.
+The seven request shapes passed a provider dry run on 2026-12-14.
+Additional models use compatible OpenAPI request schemas. The authenticated
+`/v2/credit-prices` lookup supplies credit ranges. Existing v1 routes retain their IDs.
+
+## V1 generation coverage
 
 Select **Magnific API** in the model catalog. Configure the key in the
 Providers panel, or set `MAGNIFIC_API_KEY` in the active Hermes environment.

@@ -8,6 +8,7 @@ image ``url`` in the answer is fetched only from the same server. No price: the 
 from __future__ import annotations
 
 import base64
+import contextvars
 import json
 import logging
 import threading
@@ -30,13 +31,21 @@ LIST_TTL = 60.0
 RETRY_AFTER = 15.0
 LIST_TIMEOUT = 5.0
 # The provider list waits this long, once, for a server that was never asked; afterwards it never waits.
-FIRST_LIST_WAIT = 0.2
+FIRST_LIST_WAIT = 0.1
 # A server without a GPU can take many minutes for one image.
 GENERATE_TIMEOUT = 1800.0
 MAX_ANSWER_BYTES = 128 * 1024 * 1024
 
 _lock = threading.RLock()
-_cache: Dict[str, Any] = {"root": "", "models": [], "at": 0.0, "failed_at": 0.0, "thread": None, "waited": False}
+_profiles: Dict[Any, Dict[str, Any]] = {}
+
+
+def _state():
+    from imagegen_engine import store
+
+    with _lock:
+        return _profiles.setdefault(store.data_dir(), {"root": "", "models": [], "at": 0.0,
+                                                        "failed_at": 0.0, "thread": None, "waited": False})
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -135,11 +144,12 @@ def fetch_models(root: str = "") -> List[str]:
 
 def _store(root: str, found: List[str], failed: bool) -> None:
     """Keep the server's last answer for the provider list; a server that did not answer lists nothing."""
+    cache = _state()
     with _lock:
-        if _cache["root"] != root:
+        if cache["root"] != root:
             return
-        changed = found != _cache["models"]
-        _cache.update(models=found, at=0.0 if failed else time.time(), failed_at=time.time() if failed else 0.0)
+        changed = found != cache["models"]
+        cache.update(models=found, at=0.0 if failed else time.time(), failed_at=time.time() if failed else 0.0)
     if changed:
         from imagegen_engine.events import announce
 
@@ -167,7 +177,15 @@ def check_connection() -> List[str]:
     return found
 
 
-def models() -> List[str]:
+def sync_status():
+    cache = _state()
+    with _lock:
+        thread = cache["thread"]
+        return {"at": cache["at"], "failed": bool(cache["failed_at"]),
+                "syncing": bool(thread and thread.is_alive())}
+
+
+def models(force=False) -> List[str]:
     """Model ids the server reported last, refreshed in the background.
 
     A list never waits on the server, except once and briefly for an address that was never asked.
@@ -175,21 +193,22 @@ def models() -> List[str]:
     root = base_url()
     if not root:
         return []
+    cache = _state()
     with _lock:
-        if _cache["root"] != root:
-            _cache.update(root=root, models=[], at=0.0, failed_at=0.0, thread=None, waited=False)
+        if cache["root"] != root:
+            cache.update(root=root, models=[], at=0.0, failed_at=0.0, thread=None, waited=False)
         now = time.time()
-        thread = _cache["thread"]
-        first, _cache["waited"] = not _cache["waited"], True
-        stale = now - _cache["at"] > LIST_TTL and now - _cache["failed_at"] > RETRY_AFTER
-        if stale and not (thread and thread.is_alive()):
-            thread = _cache["thread"] = threading.Thread(
-                target=_refresh, args=(root,), name="imagegen-local-models", daemon=True)
+        thread = cache["thread"]
+        first, cache["waited"] = not cache["waited"], True
+        stale = now - cache["at"] > LIST_TTL and now - cache["failed_at"] > RETRY_AFTER
+        if (force or stale) and not (thread and thread.is_alive()):
+            thread = cache["thread"] = threading.Thread(
+                target=contextvars.copy_context().run, args=(_refresh, root), name="imagegen-local-models", daemon=True)
             thread.start()
     if first and thread is not None:
         thread.join(FIRST_LIST_WAIT)
     with _lock:
-        return list(_cache["models"]) if _cache["root"] == root else []
+        return list(cache["models"]) if cache["root"] == root else []
 
 
 def pixel_size(resolution: str, aspect_ratio: str) -> Dict[str, int]:

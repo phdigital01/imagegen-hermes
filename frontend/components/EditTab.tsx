@@ -1,3 +1,4 @@
+import { DeliveryChecks, useDelivery, type Delivery } from './Delivery'
 /** Image editing with explicit operation and provider selection. */
 import { Button, Codicon, Input, Textarea, cn, useQuery } from '@hermes/plugin-sdk'
 import { useEffect, useRef, useState } from 'react'
@@ -12,7 +13,7 @@ import { ModelCatalogModal } from './ModelCatalogModal'
 
 interface EditFile { id: string; dataUrl: string; name: string }
 interface EditMerge { merged: boolean; reason?: string; changedShare?: number | null }
-interface EditResult { images?: string[]; warnings?: string[]; merge?: EditMerge }
+interface EditResult { deliveries?: Delivery[]; images?: string[]; warnings?: string[]; merge?: EditMerge }
 /** One state of the image; `redraws` counts how many times the model's whole answer was used on the way here. */
 interface EditVersion { id: string; dataUrl: string; prompt: string; redraws: number }
 
@@ -73,6 +74,7 @@ export function EditTab({
   onOpenSettings?: () => void
 }) {
   const t = useImageGenT()
+  const delivery = useDelivery()
   const [mode, setMode] = useState<EditMode>('global')
   const [files, setFiles] = useState<EditFile[]>([])
   const [prompt, setPrompt] = useState('')
@@ -231,7 +233,7 @@ export function EditTab({
       let data: { id: string }
       if (mode === 'global') {
         data = await rest<{ id: string }>('/edit', 'POST', {
-          images: uploads,
+          delivery, images: uploads,
           prompt,
           provider: operationProvider,
           model: referenceEngine ? referenceModel?.id : operationProvider === 'magnific' ? editModel : falEditModel,
@@ -241,7 +243,7 @@ export function EditTab({
         })
       } else if (mode === 'region') {
         data = await rest<{ id: string }>('/inpaint', 'POST', {
-          baseImage: uploads[0],
+          delivery, baseImage: uploads[0],
           maskImage: mask,
           prompt,
           provider: operationProvider,
@@ -250,7 +252,7 @@ export function EditTab({
         })
       } else if (mode === 'expand') {
         data = await rest<{ id: string }>('/outpaint', 'POST', {
-          image: uploads[0],
+          delivery, image: uploads[0],
           provider: operationProvider,
           model: referenceModel?.id,
           // Ideogram and Seedream describe the scene themselves when the prompt is empty.
@@ -262,24 +264,24 @@ export function EditTab({
       } else if (mode === 'upscale') {
         const precisionV2 = operationProvider === 'magnific' && upscaleMode === 'precision-v2'
         data = await rest<{ id: string }>('/upscale', 'POST', {
-          provider: operationProvider, image: uploads[0], prompt, mode: precisionV2 || operationProvider === 'magnific' || upscaleMode !== 'precision-v2' ? upscaleMode : 'classic', scale: precisionV2 ? scale : Math.min(scale, 4), creativity,
+          delivery, provider: operationProvider, image: uploads[0], prompt, mode: precisionV2 || operationProvider === 'magnific' || upscaleMode !== 'precision-v2' ? upscaleMode : 'classic', scale: precisionV2 ? scale : Math.min(scale, 4), creativity,
           ...(precisionV2 && flavor ? { flavor } : {})
         })
       } else if (mode === 'camera') {
         data = await rest<{ id: string }>('/camera', 'POST', {
-          provider: operationProvider, model: referenceModel?.id, image: uploads[0], horizontalAngle, verticalAngle, zoom
+          delivery, provider: operationProvider, model: referenceModel?.id, image: uploads[0], horizontalAngle, verticalAngle, zoom
         })
       } else if (mode === 'skin') {
         data = await rest<{ id: string }>('/skin', 'POST', {
-          provider: operationProvider, model: referenceModel?.id, image: uploads[0], skinMode, sharpen, smartGrain, skinDetail, optimizedFor
+          delivery, provider: operationProvider, model: referenceModel?.id, image: uploads[0], skinMode, sharpen, smartGrain, skinDetail, optimizedFor
         })
       } else if (mode === 'relight' || mode === 'style-transfer') {
         data = await rest<{ id: string }>(`/${mode}`, 'POST', {
-          provider: operationProvider, model: referenceModel?.id, image: uploads[0], referenceImage: uploads[1],
+          delivery, provider: operationProvider, model: referenceModel?.id, image: uploads[0], referenceImage: uploads[1],
           prompt, strength, structureStrength, changeBackground
         })
       } else {
-        data = await rest<{ id: string }>('/bg-remove', 'POST', { image: uploads[0], provider: operationProvider })
+        data = await rest<{ id: string }>('/bg-remove', 'POST', { delivery, image: uploads[0], provider: operationProvider })
       }
       setJobId(data.id)
     } catch (cause) {
@@ -612,6 +614,7 @@ export function EditTab({
         }
         setJobId(null)
       }} />}
+      <DeliveryChecks items={result?.deliveries} />
       {result?.warnings?.map((warning) => <p key={warning} role="status" className="text-xs text-(--ui-yellow)">{warning}</p>)}
       {mergeNote && !(merge?.merged && typeof merge.changedShare === 'number') && <p role="status" className="text-xs text-(--ui-text-tertiary)">{mergeNote}</p>}
       {error && <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-500">{error}</div>}

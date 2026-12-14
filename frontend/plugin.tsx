@@ -16,6 +16,7 @@ import { onOpenRequest, takePendingOpen, type OpenRequest } from './navigation'
 import { DEFAULT_CONFIG, migrateConfig, newRequestConfig, prepareReferences, referenceFromImage } from './presets'
 import { IMAGEGEN_LANGS, ImageGenI18nProvider, resolveLang, useImageGenI18n, type ImageGenLang, type ImageGenLangChoice } from './i18n'
 import { EditTab } from './components/EditTab'
+import { DeliveryProvider } from './components/Delivery'
 import { GenerateTab } from './components/GenerateTab'
 import { GalleryTab } from './components/GalleryTab'
 import { CampaignMatrixTab } from './components/CampaignMatrixTab'
@@ -78,7 +79,9 @@ function ImageGenPage() {
   const t = useImageGenI18n(lang)
 
   const presetsQuery = useQuery({ queryKey: [ID, 'presets'], queryFn: fetchPresets, staleTime: 10 * 60_000 })
-  const providersQuery = useQuery({ queryKey: [ID, 'providers'], queryFn: fetchProviders, staleTime: 30_000 })
+  const providersQuery = useQuery({ queryKey: [ID, 'providers'], queryFn: fetchProviders, staleTime: 30_000,
+    refetchInterval: (query) => query.state.data?.some((item) => item.sync?.syncing) ? 3000 : 60 * 60_000,
+    refetchIntervalInBackground: true })
   const providerStatusQuery = useQuery({ queryKey: [ID, 'providers-status'], queryFn: fetchProviderStatus, staleTime: 30_000 })
   const libraryQuery = useQuery({ queryKey: [ID, 'library'], queryFn: fetchLibrary })
 
@@ -128,11 +131,8 @@ function ImageGenPage() {
 
   useEffect(() => {
     if (!providers.length) return
-    const currentProvider = config.provider || 'fal'
-    const currentModel = config.selectedModel || ''
-    const providerExists = providers.some((item) => item.name === currentProvider)
-    const modelExists = providers.find((item) => item.name === currentProvider)?.models.some((item) => item.id === currentModel)
-    if (!providerExists || !modelExists) {
+    // A partial refresh must not replace an explicit selection with another provider.
+    if (!config.selectedModel) {
       const first = providers.find((item) => item.recommended)
         || providers.find((item) => item.available !== false && item.models.length) || providers.find((item) => item.models.length)
       if (first) updateConfig({ provider: first.name, selectedModel: first.default_model || first.models[0].id })
@@ -206,6 +206,7 @@ function ImageGenPage() {
             <button type="button" title={t('settings')} aria-label={t('settings')} className="if-icon-button" onClick={() => setSettingsOpen(true)}><Codicon name="settings-gear" style={{ fontSize: 15 }} /></button>
           </div>
         </header>
+        <DeliveryProvider refs={config.referencesV4 || []}>
         {providersQuery.isError && (
           <div className="mx-3 mt-2 flex items-center gap-2 rounded-md border border-(--ui-stroke-secondary) bg-(--ui-bg) px-3 py-2 text-[11px] text-(--ui-text-secondary)">
             <Codicon name="warning" className="text-(--ui-accent)" style={{ fontSize: 13 }} />
@@ -218,7 +219,8 @@ function ImageGenPage() {
           {tab === 'campaign' && <CampaignMatrixTab config={config} updateConfig={updateConfig} presets={presets} onGoToTab={goToTab} />}
           {tab === 'gallery' && <GalleryTab config={config} updateConfig={updateConfig} onGoToTab={goToTab} onUseConfig={applyStoredConfig} library={library} prompt={prompt} providers={providers} />}
         </main>
-        <ModelCatalogModal open={catalogOpen} onClose={() => setCatalogOpen(false)} onOpenSettings={() => setSettingsOpen(true)} providers={providers} selectedModel={currentModel} providerName={currentProvider} onSelect={(model) => updateConfig({ selectedModel: model })} onProviderChange={(provider) => { const first = providers.find((item) => item.name === provider)?.models[0]?.id || ''; updateConfig({ provider, selectedModel: first }) }} />
+        </DeliveryProvider>
+        <ModelCatalogModal open={catalogOpen} onClose={() => setCatalogOpen(false)} onOpenSettings={() => setSettingsOpen(true)} providers={providers} selectedModel={currentModel} providerName={currentProvider} onSelect={(model) => updateConfig({ selectedModel: model })} onProviderChange={(provider) => { const chosen = providers.find((item) => item.name === provider); updateConfig({ provider, selectedModel: chosen?.default_model || chosen?.models[0]?.id || '' }) }} />
         <Dialog open={settingsOpen} onOpenChange={(value) => !value && setSettingsOpen(false)}>
           <DialogContent className="imagegen-ui if-settings-dialog">
             <DialogHeader>

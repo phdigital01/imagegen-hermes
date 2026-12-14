@@ -1,18 +1,40 @@
 """Persist generated images and run recoverable text-to-image jobs."""
 from __future__ import annotations
 
+import io
 import logging
+import math
 import uuid
 from copy import deepcopy
 from typing import Any, Dict, List
 
 from fastapi import HTTPException
 
-from imagegen_engine import gen_service, image_input, store
+from imagegen_engine import gen_service, image_input, quality, store
 from imagegen_engine.model_profiles import build_intent
 
 logger = logging.getLogger(__name__)
 resolve_served_image = image_input.resolve_served_image
+
+
+def _measure(data: bytes, requested: str, warnings: List[str]) -> Dict[str, str]:
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as image:
+            width, height = image.size
+    except Exception:  # Optional decoder support must not prevent a gallery save.
+        return {}
+    divisor = math.gcd(width, height)
+    size = f"{width}x{height}"
+    ratio = f"{width // divisor}:{height // divisor}"
+    try:
+        w, h = map(int, requested.split(":"))
+        if w > 0 and h > 0 and not math.isclose(width / height, w / h, rel_tol=0.01):
+            warnings.append(f"Delivered {size} ({ratio}) instead of the requested {requested} aspect ratio.")
+    except (AttributeError, ValueError):
+        pass
+    return {"delivered_size": size, "delivered_aspect_ratio": ratio}
 
 
 def save_generation_artifacts(body: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
@@ -42,7 +64,15 @@ def save_generation_artifacts(body: Dict[str, Any], result: Dict[str, Any]) -> D
     if body.get("saveToGallery", True):
         for index, image in enumerate(images):
             try:
-                entry = store.save_gallery_entry(store.fetch_image_bytes(image, max_bytes=image_input.MAX_RESULT_BYTES), {
+                data = store.fetch_image_bytes(image, max_bytes=image_input.MAX_RESULT_BYTES)
+                measured = _measure(data, config.get("aspectRatio", ""), warnings)
+                entry_id = f"{generation_id}-{index}"
+                review = quality.inspect_output(data, body, config.get("aspectRatio"), entry_id)
+                result.setdefault("deliveries", []).append({"model": model, "review": review, **measured})
+                work = body.get("delivery") or {}
+                entry = store.save_gallery_entry(data, {
+                    **measured, "requested_model": body.get("model", model), "review": review,
+                    "delivery": {k: work[k] for k in ("client", "campaign", "sheet", "revision") if work.get(k)},
                     "id": f"{generation_id}-{index}", "generationId": generation_id,
                     "provider": provider, "model": model, "prompt": prompt,
                     "aspect_ratio": config.get("aspectRatio", "1:1"),
@@ -122,7 +152,7 @@ def build_generation_job(body: Dict[str, Any]):
                 cancel=job.check_cancelled, on_submit=lambda remote: job.checkpoint({**remote, "artifactBody": artifact}),
             )
             result = save_generation_artifacts(artifact, result)
-            for key in ("images", "gallery_ids", "warnings", "output_paths"):
+            for key in ("images", "gallery_ids", "warnings", "output_paths", "deliveries"):
                 combined.setdefault(key, [])
                 combined[key].extend(result.get(key) or [])
             for key in ("provider", "model", "modality", "references_used", "handoff_id"):

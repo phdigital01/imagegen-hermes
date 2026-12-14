@@ -108,13 +108,45 @@ TASK_PATHS = {name: "skin-enhancer" for name in OPERATIONS if name.startswith("s
 EXPAND_MODELS = {"flux-pro": "image-expand", "ideogram": "image-expand-ideogram", "seedream-v4-5": "image-expand-seedream"}
 
 
+# Bundled additions stay available offline, even before the first sync.
+V2_MODELS = {
+    "seedream-5-5": ("Seedream 5.5", COMMON_RATIOS + ["21:9"], ["1K", "1.5K", "2K"], 6),
+    "qwen-image-3-0": ("Qwen Image 3.0", FLUX_RATIOS, [], 3),
+    "qwen-image-3-0-pro": ("Qwen Image 3.0 Pro", FLUX_RATIOS, ["1K", "2K"], 3),
+    "mystic-2-5": ("Mystic 2.5", FLUX_RATIOS, [], 6),
+    "mystic-2-5-flexible": ("Mystic 2.5 Flexible", FLUX_RATIOS, [], 6),
+    "mystic-2-5-fluid": ("Mystic 2.5 Fluid", ["1:1", "16:9", "9:16", "3:4"], [], 6),
+    "gpt-2-mini": ("GPT Image 2 Mini", GPT_RATIOS, ["1K", "2K", "4K"], 6),
+}
+
+
+def v2_models():
+    from imagegen_engine.catalog_sync import snapshot
+
+    remote = snapshot("magnific")
+    models = {key: _model(name, "v2", ratios=ratios, resolutions=sizes, refs=refs, prompt_max=10000,
+                          resolution_case="lower" if sizes else None)
+              for key, (name, ratios, sizes, refs) in V2_MODELS.items()
+              if key in remote.get("ids", V2_MODELS)}
+    for key, spec in remote.get("models", {}).items():
+        if key not in MODELS and key not in OPERATIONS:
+            models[key] = _model(spec["display"], "v2", ratios=spec["ratios"], resolutions=spec["sizes"],
+                                 refs=spec["refs"], prompt_max=spec["limit"], seed=spec["seed"],
+                                 resolution_case="lower" if spec["sizes"] else None)
+    prices = snapshot("magnificPrices").get("prices", {})
+    for key, item in models.items():
+        if key in prices:
+            item["price"] = prices[key]
+    return models
+
+
 def get_model(model):
     if model in MODELS:
         return deepcopy(MODELS[model])
     for entry in MODELS.values():
         if entry.get("edit_endpoint") == model:
             return deepcopy(entry)
-    return {}
+    return v2_models().get(model, {})
 
 
 def generation_model(model):
@@ -127,4 +159,4 @@ def list_models():
              "strengths": value["note"] or ("Generation and reference editing" if value["maxReferences"] else "Text-to-image"),
              "capabilities": {"maxReferences": value["maxReferences"], "edit": bool(value["maxReferences"]),
                               "resolutions": value["resolutionOptions"], "negativeMode": "unsupported"}}
-            for key, value in MODELS.items()]
+            for key, value in {**MODELS, **v2_models()}.items()]

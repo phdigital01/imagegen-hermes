@@ -9,9 +9,13 @@ refuses a model that requires an input it cannot provide instead of guessing.
 """
 from __future__ import annotations
 
+import contextvars
+from contextlib import contextmanager
 import json
 import math
 import logging
+import re
+import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -35,8 +39,27 @@ PRESET_RATIOS = {"square_hd": "1:1", "square": "1:1", "portrait_4_3": "3:4", "po
                  "landscape_4_3": "4:3", "landscape_16_9": "16:9"}
 
 _lock = threading.RLock()
-_memory: Dict[str, Any] = {}
-_refresh: Dict[str, Any] = {"thread": None, "failed_at": 0.0}
+_profiles: Dict[Any, Dict[str, Any]] = {}
+
+
+_view = contextvars.ContextVar("imagegen_fal_view", default=None)
+
+
+@contextmanager
+def catalog_view():
+    """Resolve the active profile once for the entire provider listing."""
+    token = _view.set(_state())
+    try:
+        yield
+    finally:
+        _view.reset(token)
+
+
+def _state():
+    if _view.get() is not None:
+        return _view.get()
+    with _lock:
+        return _profiles.setdefault(_cache_file("fal-catalog.json"), {"thread": None, "failed_at": 0.0})
 
 
 def _cache_file(name: str):
@@ -56,9 +79,12 @@ def _read_json(name: str) -> Dict[str, Any]:
 def _write_json(name: str, data: Dict[str, Any]) -> None:
     path = _cache_file(name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(data), encoding="utf-8")
-    temporary.replace(path)
+    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        temporary.write_text(json.dumps(data), encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _get(params: Dict[str, Any]) -> Dict[str, Any]:
@@ -76,6 +102,8 @@ def _summary(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     meta = row.get("metadata") or {}
     endpoint = row.get("endpoint_id")
     if not isinstance(endpoint, str) or not endpoint or meta.get("status", "active") != "active":
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", endpoint) or ".." in endpoint:
         return None
     description = " ".join(str(meta.get("description") or "").split())
     group = meta.get("group") or {}
@@ -96,58 +124,83 @@ def _fetch_all() -> Dict[str, Any]:
             page = _get(params)
             rows += [item for item in map(_summary, page.get("models") or []) if item]
             cursor = page.get("next_cursor")
-            if not page.get("has_more") or not cursor:
+            if not page.get("has_more"):
                 break
-        catalog[category] = rows
+            if not cursor:
+                raise ValueError("Missing FAL cursor")
+        else:
+            raise ValueError("Incomplete FAL catalog")
+        if not rows:
+            raise ValueError("Empty FAL catalog")
+        catalog[category] = list({row["id"]: row for row in rows}.values())
     return catalog
 
 
 def refresh() -> bool:
     """Fetch the whole catalog now; keep the last good copy when FAL refuses."""
+    state = _state()
     try:
         catalog = _fetch_all()
+        with _lock:
+            previous = state.get("catalog") or _read_json("fal-catalog.json")
+            old = {row["id"] for key in CATEGORIES for row in previous.get(key, [])}
+            current = {row["id"] for key in CATEGORIES for row in catalog[key]}
+            catalog["new"] = {k: v for k, v in previous.get("new", {}).items()
+                              if k in current and v > time.time() - 14 * LIST_TTL}
+            if old:
+                catalog["new"].update(dict.fromkeys(current - old, catalog["at"]))
+            _write_json("fal-catalog.json", catalog)
+            state["catalog"] = catalog
+            state["failed_at"] = 0.0
     except Exception as exc:  # noqa: BLE001 — offline or rate-limited: the stale list still serves
         logger.info("FAL catalog refresh failed: %s", exc)
-        _refresh["failed_at"] = time.time()
+        state["failed_at"] = time.time()
         return False
-    with _lock:
-        _memory["catalog"] = catalog
-        _write_json("fal-catalog.json", catalog)
     from imagegen_engine.events import announce
 
     announce("providers.changed", {"provider": "fal"})
     return True
 
 
-def _catalog() -> Dict[str, Any]:
+def _catalog(force=False) -> Dict[str, Any]:
+    state = _state()
     with _lock:
-        catalog = _memory.get("catalog")
+        catalog = state.get("catalog")
         if catalog is None:
-            catalog = _memory["catalog"] = _read_json("fal-catalog.json")
+            catalog = state["catalog"] = _read_json("fal-catalog.json")
         stale = time.time() - float(catalog.get("at") or 0) > LIST_TTL
-        thread = _refresh["thread"]
-        if stale and not (thread and thread.is_alive()) and time.time() - _refresh["failed_at"] > RETRY_AFTER:
-            _refresh["thread"] = threading.Thread(target=refresh, name="imagegen-fal-catalog", daemon=True)
-            _refresh["thread"].start()
+        thread = state["thread"]
+        if (force or (stale and time.time() - state["failed_at"] > RETRY_AFTER)) and not (thread and thread.is_alive()):
+            state["thread"] = threading.Thread(target=contextvars.copy_context().run, args=(refresh,),
+                                                   name="imagegen-fal-catalog", daemon=True)
+            state["thread"].start()
         return catalog
+
+
+def sync_status(force=False):
+    state = _state()
+    catalog = _catalog(force)
+    thread = state["thread"]
+    return {"at": catalog.get("at", 0), "syncing": bool(thread and thread.is_alive()),
+            "failed": bool(state["failed_at"]), "new": catalog.get("new", {})}
 
 
 def _index() -> Dict[str, Any]:
     """Lookup tables over the cached catalog, rebuilt only when the catalog changes."""
+    state = _state()
     catalog = _catalog()
     with _lock:
-        index = _memory.get("index")
+        index = state.get("index")
         if index and index["of"] is catalog:
             return index
-        groups: Dict[str, List[str]] = {}
+        groups: Dict[str, List[Dict[str, Any]]] = {}
         for item in catalog.get("image-to-image") or []:
             if item["group"]:
                 groups.setdefault(item["group"], []).append(item)
-        for siblings in groups.values():
-            siblings.sort(key=lambda item: ("edit" not in (item["label"] + item["id"]).lower(), item["id"]))
-        index = _memory["index"] = {
+        index = state["index"] = {
             "of": catalog,
             "groups": {key: [item["id"] for item in siblings] for key, siblings in groups.items()},
+            "edits": {item["id"] for item in catalog.get("image-to-image") or []},
             "text": {item["id"]: item for item in catalog.get("text-to-image") or []},
             "ids": {item["id"] for category in CATEGORIES for item in catalog.get(category) or []}}
         return index
@@ -178,9 +231,18 @@ def reference_limit(endpoint: str) -> int:
 def edit_sibling(model_id: str) -> str:
     """The image-to-image endpoint FAL groups with a text-to-image model, if any."""
     index = _index()
-    group = (index["text"].get(model_id) or {}).get("group") or ""
-    siblings = index["groups"].get(group) or []
-    return siblings[0] if siblings else ""
+    item = index["text"].get(model_id)
+    if not item:
+        return ""
+    base = model_id.removesuffix("/text-to-image")
+    for suffix in ("/edit", "/edit-image", "/image-to-image"):
+        if base + suffix in index["edits"]:
+            return base + suffix
+    # A family may contain several tiers and unrelated operations (e.g. layerize).
+    siblings = index["groups"].get(item.get("group")) or []
+    candidates = [s for s in siblings if s.endswith(("/edit", "/edit-image", "/image-to-image"))]
+    same_group = [m for m in index["text"].values() if item.get("group") and m.get("group") == item["group"]]
+    return candidates[0] if len(candidates) == len(same_group) == 1 else ""
 
 
 def details(model_id: str, *, fetch: bool = True) -> Dict[str, Any]:
@@ -233,7 +295,16 @@ def _simplify(spec: Dict[str, Any], prop: Dict[str, Any]) -> Dict[str, Any]:
 
 def _parse_schema(endpoint: str, document: Dict[str, Any]) -> Dict[str, Any]:
     spec = document.get("openapi") or {}
-    operation = (spec.get("paths") or {}).get("/" + endpoint, {}).get("post") or {}
+    paths = spec.get("paths") or {}
+    operation = paths.get("/" + endpoint, {}).get("post")
+    if not operation and document.get("endpoint_id") == endpoint:
+        # FAL's public id may alias an internal path. Only read its input contract.
+        # Dispatch stays on the original endpoint, never a URL from the schema.
+        posts = [v["post"] for v in paths.values() if isinstance(v, dict) and v.get("post")]
+        if len(posts) == 1:
+            operation = posts[0]
+    if not operation:
+        raise ValueError("no unambiguous FAL input operation")
     content = ((operation.get("requestBody") or {}).get("content") or {}).get("application/json") or {}
     schema = _resolve(spec, content.get("schema") or {})
     properties = schema.get("properties") or {}
@@ -248,10 +319,11 @@ def schema(endpoint: str, *, fetch: bool = True) -> Optional[Dict[str, Any]]:
 
     ``fetch=False`` answers from the cache only and returns None when nothing is cached.
     """
+    state = _state()
     with _lock:
-        cache = _memory.get("schemas")
+        cache = state.get("schemas")
         if cache is None:
-            cache = _memory["schemas"] = _read_json("fal-schemas.json")
+            cache = state["schemas"] = _read_json("fal-schemas.json")
         cached = cache.get(endpoint)
         if cached and (not fetch or time.time() - float(cached.get("at") or 0) < SCHEMA_TTL):
             return cached["input"]

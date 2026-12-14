@@ -1,13 +1,14 @@
+import { DeliveryChecks, type Delivery } from './Delivery'
 import { jobFailureAdvice } from '../jobFailure'
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Textarea, useQuery } from '@hermes/plugin-sdk'
 import { useRef, useState } from 'react'
-import { ID, invalidateFeed, invalidateGallery, queryClient, rest, resumeJob } from '../api'
+import { ImageGenApiError, ID, invalidateFeed, invalidateGallery, queryClient, rest, resumeJob } from '../api'
 import { useImageGenT } from '../i18n'
 import { jobPollMs } from '../jobEvents'
 import type { JobStatus } from '../types'
 import { ServedImage, formatUsd, newId } from './ui-helpers'
 
-type Item = Omit<Partial<JobStatus>, 'status'> & { prompt: string; status: JobStatus['status'] | 'unsent' | 'expired'; image?: string }
+type Item = Omit<Partial<JobStatus>, 'status'> & { prompt: string; status: JobStatus['status'] | 'unsent' | 'expired'; image?: string; deliveries?: Delivery[] }
 type Batch = { id: string; model: string; items: Item[] }
 type Response = { batch: Batch | null }
 const active = (item: Item) => ['queued', 'running', 'recovering'].includes(item.status)
@@ -43,6 +44,7 @@ export function BatchGenerate({ model, aspect, refs, blocked, estimate, remainin
     setError('')
     try { await action() }
     catch (cause) {
+      if (cause instanceof ImageGenApiError && cause.code.startsWith("delivery.")) attempt.current = null
       setError(cause instanceof Error ? cause.message : String(cause))
       await latest.refetch()
     } finally { locked.current = false; setBusy(false) }
@@ -87,6 +89,7 @@ export function BatchGenerate({ model, aspect, refs, blocked, estimate, remainin
             return <li key={i}>
             {item.image && <ServedImage src={item.image} alt={item.prompt} />}
             <div><strong>{i + 1}. {item.prompt}</strong>
+              <DeliveryChecks items={item.deliveries} />
               <p>{t('batch.' + item.status)}{item.error && ` · ${advice ? t(advice) : item.error}`}</p>
               {((item.retryable && advice !== 'job.moderated') || item.recoverable || item.status === 'unsent') && <Button size="sm" variant="outline" disabled={busy} onClick={() => void retry(item, i)}>{t(item.recoverable ? 'batch.recover' : 'retry')}</Button>}
             </div>

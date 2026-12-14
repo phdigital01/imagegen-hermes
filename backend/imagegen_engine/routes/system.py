@@ -23,9 +23,34 @@ async def health() -> Dict[str, Any]:
     }
 
 
+@router.get("/delivery")
+async def delivery_status() -> Dict[str, Any]:
+    from imagegen_engine.compatibility import diagnose
+
+    return {"compatibility": await _to_thread(diagnose), "spend": await _to_thread(store.spend_report)}
+
+
+@router.post("/delivery/sheets")
+async def delivery_sheets(body: Any = Body(None)) -> Dict[str, Any]:
+    from imagegen_engine.delivery import sheets
+
+    data = coerce_body(body)
+    return await _to_thread(sheets, str(data.get("client") or ""), str(data.get("sheet") or ""))
+
+
 @router.get("/providers")
 async def providers() -> Dict[str, Any]:
-    return {"providers": _list_providers()}
+    from imagegen_engine import catalog_sync
+
+    return {"providers": catalog_sync.decorate(_list_providers())}
+
+
+@router.post("/providers/refresh")
+async def refresh_providers() -> Dict[str, Any]:
+    from imagegen_engine import catalog_sync
+
+    catalog_sync.synchronize(force=True)
+    return {"ok": True}
 
 
 @router.get("/providers/fal/model")

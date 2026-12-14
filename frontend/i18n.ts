@@ -215,6 +215,51 @@ interface Messages {
   select: string
   allProviders: string
   modelCatalog: string
+  'delivery.title': string
+  'delivery.client': string
+  'delivery.load': string
+  'delivery.campaign': string
+  'delivery.sheet': string
+  'delivery.noSheet': string
+  'delivery.ack': string
+  'delivery.vision': string
+  'delivery.visionCost': string
+  'delivery.cost': string
+  'delivery.totals': string
+  'delivery.check': string
+  'delivery.checked': string
+  'delivery.compared': string
+  'delivery.reset': string
+  'delivery.done': string
+  'delivery.compat': string
+  'delivery.ok': string
+  'delivery.unavailable': string
+  'delivery.invalid': string
+  'delivery.changed': string
+  'delivery.reference': string
+  'delivery.confirm': string
+  'qc.transparent': string
+  'qc.flat': string
+  'qc.ratio': string
+  'qc.unreadable': string
+  'qc.wrong_product': string
+  'qc.geometry': string
+  'qc.material': string
+  'qc.label': string
+  'qc.text': string
+  'qc.crop': string
+  'qc.artifacts': string
+  'qc.brief': string
+  'qc.uncertain': string
+  'qc.vision_unavailable': string
+  syncModels: string
+  syncPending: string
+  syncLast: string
+  syncFailure: string
+  syncReview: string
+  syncNew: string
+  syncHost: string
+  syncMissing: string
   provider: string
   model: string
   copied: string
@@ -558,6 +603,51 @@ const en: Messages = {
   select: 'Select',
   allProviders: 'All providers',
   modelCatalog: 'Model catalog',
+  'delivery.title': "Delivery checks",
+  'delivery.client': "Client ID",
+  'delivery.load': "Load client",
+  'delivery.campaign': "Campaign",
+  'delivery.sheet': "Local product sheet",
+  'delivery.noSheet': "No sheet selected",
+  'delivery.ack': "I checked the product references and any applicable sheet.",
+  'delivery.vision': "Vision review",
+  'delivery.visionCost': "Send each saved image, its brief and up to 3 references to Hermes vision. Additional charges may apply. Human approval is still required.",
+  'delivery.cost': "Estimated image costs",
+  'delivery.totals': "{n} submitted · {failed} uncertain · {rejected} rejected · {unknown} unpriced",
+  'delivery.check': "Review required",
+  'delivery.checked': "No issues flagged",
+  'delivery.compared': "Vision · {n} references",
+  'delivery.reset': "Clear selection",
+  'delivery.done': "Done",
+  'delivery.compat': "Check Hermes compatibility",
+  'delivery.ok': "{n} interfaces verified",
+  'delivery.unavailable': "Unable to read client sheets.",
+  'delivery.invalid': "Invalid delivery details.",
+  'delivery.changed': "Reopen Delivery checks and confirm the updated product sheet.",
+  'delivery.reference': "Attach the required product photo before generating.",
+  'delivery.confirm': "Confirm the product references in Delivery checks first.",
+  'qc.transparent': "fully transparent",
+  'qc.flat': "solid color",
+  'qc.ratio': "aspect ratio",
+  'qc.unreadable': "unable to verify pixels",
+  'qc.wrong_product': "product identity",
+  'qc.geometry': "geometry",
+  'qc.material': "material",
+  'qc.label': "label",
+  'qc.text': "text",
+  'qc.crop': "cropping",
+  'qc.artifacts': "artifacts",
+  'qc.brief': "brief mismatch",
+  'qc.uncertain': "inconclusive",
+  'qc.vision_unavailable': "vision unavailable",
+  syncModels: 'Refresh models',
+  syncPending: 'Updating models…',
+  syncLast: 'Last sync',
+  syncFailure: 'Update failed. Showing saved models.',
+  syncReview: 'Needs review',
+  syncNew: 'New',
+  syncHost: 'Provided by Hermes',
+  syncMissing: 'Model unavailable. Select another model.',
   provider: 'Provider',
   model: 'Model',
   copied: 'Copied',
@@ -1172,6 +1262,51 @@ const pt: Messages = {
   select: 'Selecionar',
   allProviders: 'Todos os providers',
   modelCatalog: 'Catálogo de modelos',
+  'delivery.title': "Conferência da entrega",
+  'delivery.client': "Código do cliente",
+  'delivery.load': "Carregar cliente",
+  'delivery.campaign': "Campanha",
+  'delivery.sheet': "Ficha local do produto",
+  'delivery.noSheet': "Sem ficha selecionada",
+  'delivery.ack': "Conferi as referências do produto e a ficha aplicável.",
+  'delivery.vision': "Análise visual",
+  'delivery.visionCost': "Enviar cada imagem salva, o pedido e até 3 referências ao modelo de visão do Hermes. Pode haver cobrança adicional. A aprovação continua humana.",
+  'delivery.cost': "Custo estimado de imagens",
+  'delivery.totals': "{n} enviadas · {failed} incertas · {rejected} recusadas · {unknown} sem preço",
+  'delivery.check': "Revisar",
+  'delivery.checked': "Sem alertas na conferência",
+  'delivery.compared': "Visão · {n} referências",
+  'delivery.reset': "Limpar seleção",
+  'delivery.done': "Concluir",
+  'delivery.compat': "Verificar compatibilidade com o Hermes",
+  'delivery.ok': "{n} interfaces verificadas",
+  'delivery.unavailable': "Não foi possível ler as fichas do cliente.",
+  'delivery.invalid': "Dados de entrega inválidos.",
+  'delivery.changed': "Abra a conferência da entrega e confirme a ficha atualizada.",
+  'delivery.reference': "Anexe a foto do produto antes de gerar.",
+  'delivery.confirm': "Confirme as referências do produto em Conferência da entrega.",
+  'qc.transparent': "imagem transparente",
+  'qc.flat': "cor uniforme",
+  'qc.ratio': "proporção divergente",
+  'qc.unreadable': "pixels não verificados",
+  'qc.wrong_product': "identidade do produto",
+  'qc.geometry': "geometria",
+  'qc.material': "material",
+  'qc.label': "rótulo",
+  'qc.text': "texto",
+  'qc.crop': "enquadramento",
+  'qc.artifacts': "defeitos visuais",
+  'qc.brief': "divergência do pedido",
+  'qc.uncertain': "análise inconclusiva",
+  'qc.vision_unavailable': "análise visual indisponível",
+  syncModels: 'Atualizar modelos',
+  syncPending: 'Atualizando modelos…',
+  syncLast: 'Última sincronização',
+  syncFailure: 'Falha ao atualizar. Exibindo modelos salvos.',
+  syncReview: 'Precisam de revisão',
+  syncNew: 'Novo',
+  syncHost: 'Fornecido pelo Hermes',
+  syncMissing: 'Modelo indisponível. Selecione outro modelo.',
   provider: 'Provider',
   model: 'Modelo',
   copied: 'Copiado',
@@ -1786,6 +1921,51 @@ const es: Messages = {
   select: 'Seleccionar',
   allProviders: 'Todos los providers',
   modelCatalog: 'Catálogo de modelos',
+  'delivery.title': "Control de entrega",
+  'delivery.client': "Código del cliente",
+  'delivery.load': "Cargar cliente",
+  'delivery.campaign': "Campaña",
+  'delivery.sheet': "Ficha local del producto",
+  'delivery.noSheet': "Sin ficha seleccionada",
+  'delivery.ack': "Revisé las referencias del producto y la ficha correspondiente.",
+  'delivery.vision': "Análisis visual",
+  'delivery.visionCost': "Envía cada imagen guardada, el pedido y hasta 3 referencias al modelo de visión de Hermes. Puede haber cargos. Se requiere aprobación humana.",
+  'delivery.cost': "Costes estimados de imágenes",
+  'delivery.totals': "{n} enviadas · {failed} inciertas · {rejected} rechazadas · {unknown} sin precio",
+  'delivery.check': "Revisar",
+  'delivery.checked': "Sin alertas",
+  'delivery.compared': "Visión · {n} referencias",
+  'delivery.reset': "Borrar selección",
+  'delivery.done': "Listo",
+  'delivery.compat': "Verificar compatibilidad con Hermes",
+  'delivery.ok': "{n} interfaces verificadas",
+  'delivery.unavailable': "No se pudieron leer las fichas del cliente.",
+  'delivery.invalid': "Datos de entrega inválidos.",
+  'delivery.changed': "Confirma la ficha actualizada en Control de entrega.",
+  'delivery.reference': "Adjunta la foto del producto antes de generar.",
+  'delivery.confirm': "Confirma las referencias en Control de entrega.",
+  'qc.transparent': "imagen transparente",
+  'qc.flat': "color uniforme",
+  'qc.ratio': "proporción distinta",
+  'qc.unreadable': "píxeles sin verificar",
+  'qc.wrong_product': "identidad del producto",
+  'qc.geometry': "geometría",
+  'qc.material': "material",
+  'qc.label': "etiqueta",
+  'qc.text': "texto",
+  'qc.crop': "encuadre",
+  'qc.artifacts': "defectos visuales",
+  'qc.brief': "pedido incumplido",
+  'qc.uncertain': "análisis no concluyente",
+  'qc.vision_unavailable': "visión no disponible",
+  syncModels: 'Actualizar modelos',
+  syncPending: 'Actualizando modelos…',
+  syncLast: 'Última sincronización',
+  syncFailure: 'No se pudo actualizar. Se muestran los modelos guardados.',
+  syncReview: 'Requieren revisión',
+  syncNew: 'Nuevo',
+  syncHost: 'Proporcionado por Hermes',
+  syncMissing: 'Modelo no disponible. Selecciona otro modelo.',
   provider: 'Provider',
   model: 'Modelo',
   copied: 'Copiado',
@@ -2400,6 +2580,51 @@ const zh: Messages = {
   select: '选择',
   allProviders: '所有提供商',
   modelCatalog: '模型目录',
+  'delivery.title': "交付检查",
+  'delivery.client': "客户编号",
+  'delivery.load': "加载客户",
+  'delivery.campaign': "活动",
+  'delivery.sheet': "本地产品说明",
+  'delivery.noSheet': "未选择产品说明",
+  'delivery.ack': "我已检查产品参考图和适用说明。",
+  'delivery.vision': "视觉审核",
+  'delivery.visionCost': "将每张保存的图片、需求和最多三张参考图发送给 Hermes 视觉模型。可能另行收费，仍须人工审批。",
+  'delivery.cost': "图片预估费用",
+  'delivery.totals': "提交 {n} · 不确定 {failed} · 拒绝 {rejected} · 价格未知 {unknown}",
+  'delivery.check': "需要检查",
+  'delivery.checked': "未发现异常",
+  'delivery.compared': "视觉 · {n} 张参考图",
+  'delivery.reset': "清空选择",
+  'delivery.done': "完成",
+  'delivery.compat': "检查 Hermes 兼容性",
+  'delivery.ok': "已验证 {n} 个接口",
+  'delivery.unavailable': "无法读取客户说明。",
+  'delivery.invalid': "交付信息无效。",
+  'delivery.changed': "请重新打开交付检查并确认更新后的说明。",
+  'delivery.reference': "请先添加产品照片。",
+  'delivery.confirm': "请先在交付检查中确认产品参考图。",
+  'qc.transparent': "完全透明",
+  'qc.flat': "纯色",
+  'qc.ratio': "宽高比不符",
+  'qc.unreadable': "无法验证像素",
+  'qc.wrong_product': "产品不符",
+  'qc.geometry': "几何形状",
+  'qc.material': "材质",
+  'qc.label': "标签",
+  'qc.text': "文字",
+  'qc.crop': "裁切",
+  'qc.artifacts': "图像瑕疵",
+  'qc.brief': "偏离需求",
+  'qc.uncertain': "无法确定",
+  'qc.vision_unavailable': "视觉审核不可用",
+  syncModels: '更新模型',
+  syncPending: '正在更新模型…',
+  syncLast: '上次同步',
+  syncFailure: '更新失败，显示已保存的模型。',
+  syncReview: '需要检查',
+  syncNew: '新',
+  syncHost: '由 Hermes 提供',
+  syncMissing: '模型不可用，请选择其他模型。',
   provider: '提供商',
   model: '模型',
   copied: '已复制',

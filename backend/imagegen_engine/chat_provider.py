@@ -78,7 +78,19 @@ class ImageGenChatProvider(ImageGenProvider):
         return target[1] if target else None
 
     def capabilities(self) -> Dict[str, Any]:
-        return {"modalities": ["text", "image"], "max_reference_images": 4}
+        limit = 0
+        try:
+            catalog = _catalog()
+            providers = catalog.available_providers()
+            target = catalog._select_target(providers, catalog._hermes_image_setting("model"))
+            for provider in providers:
+                for model in provider["models"]:
+                    if (provider["name"], model.get("id") or model.get("model")) == target:
+                        limit = int(model["capabilities"].get("maxReferences") or 0)
+                        break
+        except Exception:
+            logger.debug("Cannot determine active reference limit", exc_info=True)
+        return {"modalities": ["text", "image"] if limit else ["text"], "max_reference_images": limit}
 
     def generate(
         self,
@@ -125,9 +137,10 @@ class ImageGenChatProvider(ImageGenProvider):
         gallery_id = (result.get("gallery_ids") or [""])[0]
         _announce_gallery()
         return success_response(
-            image=image, model=model, prompt=prompt, aspect_ratio=aspect, provider="imagegen",
+            image=image, model=result.get("model") or model, prompt=prompt, aspect_ratio=aspect, provider="imagegen",
             modality="image" if refs else "text",
             extra={"via": provider, "gallery_id": gallery_id, "warnings": result.get("warnings") or [],
+                   "deliveries": result.get("deliveries") or [],
                    **_card_hint(gallery_id)},
         )
 

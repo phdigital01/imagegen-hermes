@@ -12,7 +12,7 @@ from imagegen_engine.routes.jobs import retry_failed_job
 
 router = make_router()
 ACTIVE = {"queued", "running", "recovering"}
-SETTINGS = ("provider", "model", "aspectRatio", "resolution", "negativePrompt", "seed", "referenceImages", "config")
+SETTINGS = ("provider", "model", "aspectRatio", "resolution", "negativePrompt", "seed", "referenceImages", "config", "delivery")
 
 
 def _file():
@@ -30,6 +30,7 @@ def _snapshot(batch):
         if record:
             job = jobs.Job.from_record(record)
             row.update(job.to_dict())
+            row["deliveries"] = (job.result or {}).get("deliveries", [])
             row["image"] = next(iter((job.result or {}).get("images") or []), None)
         elif entry.get("accepted"):
             # An old job may have aged out of history. Never resubmit it implicitly.
@@ -76,6 +77,8 @@ def start_batch(body: dict = Body(...)):
     if not isinstance(settings.get("config", {}), dict):
         raise HTTPException(400, "Invalid generation config")
     prompts = [s.strip() for s in prompts]
+    from imagegen_engine.delivery import preflight
+    preflight(settings)
     path = _file()
     with store._file_lock(path):
         previous = store._read_json(path, None)

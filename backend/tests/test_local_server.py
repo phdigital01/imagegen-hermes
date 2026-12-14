@@ -27,8 +27,7 @@ _PNG_B64 = base64.b64encode(_PNG).decode()
 
 def _use_address(monkeypatch: pytest.MonkeyPatch, address: str) -> None:
     monkeypatch.setattr(host_llm, "setting", lambda key, default=None: address if key == "local_server_url" else default)
-    monkeypatch.setattr(local_api, "_cache", {"root": "", "models": [], "at": 0.0, "failed_at": 0.0,
-                                              "thread": None, "waited": False})
+    monkeypatch.setattr(local_api, "_profiles", {})
 
 
 @pytest.fixture
@@ -156,14 +155,24 @@ def test_the_token_travels_only_as_a_bearer_header(server: Dict[str, Any], monke
     assert server["headers"][-1].get("Authorization") == "Bearer local-token"
 
 
-def test_provider_list_carries_the_server_models_and_the_chat_can_use_them(server: Dict[str, Any]) -> None:
+def test_provider_list_carries_the_server_models_and_the_chat_can_use_them(
+        server: Dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    from types import SimpleNamespace
+    from imagegen_engine import vertex_api
+
+    monkeypatch.setattr(providers_catalog, "_ensure_providers_registered", lambda: None)
+    monkeypatch.setitem(sys.modules, "agent.image_gen_registry", SimpleNamespace(list_providers=lambda: []))
+    monkeypatch.setattr(gen_service, "_fal_key", lambda: None)
+    monkeypatch.setattr(gen_service, "_magnific_available", lambda: False)
+    monkeypatch.setattr(vertex_api, "available", lambda: False)
     entry = next(p for p in providers_catalog._list_providers() if p["name"] == "local")
 
     assert (entry["configured"], entry["available"]) == (True, True)
     assert [m["id"] for m in entry["models"]] == ["sd-test", "flux:test"]
     assert entry["models"][0]["resolutionOptions"] == ["512px", "768px", "1K", "2K"]
     assert entry["models"][0]["capabilities"]["maxReferences"] == 0
-    # No other provider has a key in this environment: the chat provider lands on the local server.
+    # With no other provider enabled, the chat provider lands on the local server.
     assert providers_catalog.resolve_target() == ("local", "sd-test")
     assert providers_catalog.resolve_target("flux:test") == ("local", "flux:test")
 

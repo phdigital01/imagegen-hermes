@@ -17,10 +17,13 @@ from imagegen_engine.errors import ImageGenError, MODEL_INVALID, MODEL_NO_IMAGE,
 PROVIDER = "vertex"
 API_ROOT = "https://aiplatform.googleapis.com/v1"
 _GEMINI_3_RATIOS = ("1:1", "3:2", "2:3", "3:4", "1:4", "4:1", "4:3", "4:5", "5:4", "1:8", "8:1", "9:16", "16:9", "21:9")
-# Gemini image models on Vertex AI (docs.cloud.google.com, read 2026-10-27; the Imagen models were retired
+# Gemini image models on Vertex AI (docs.cloud.google.com, read 2026-12-14; the Imagen models were retired
 # in June 2026). ``usd`` is a budget estimate per output image from Google's published token prices, never
 # shown as a price; the Google Cloud bill is the real cost.
 MODELS = {
+    "gemini-nano-banana-3": {"display": "Nano Banana 3", "maxReferences": 14, "aspectRatios": _GEMINI_3_RATIOS,
+                             "resolutions": ("1K", "2K", "4K", "8K"),
+                             "usd": {"1K": 0.0336, "2K": 0.0504, "4K": 0.1134, "8K": 0.3402}},
     "gemini-nano-banana-2.1": {"display": "Nano Banana 2.1", "maxReferences": 14, "aspectRatios": _GEMINI_3_RATIOS,
                                "resolutions": ("1K", "2K", "4K"), "usd": {"1K": 0.0336, "2K": 0.0504, "4K": 0.113}},
     "gemini-3.1-flash-image": {"display": "Nano Banana 2", "maxReferences": 14, "aspectRatios": _GEMINI_3_RATIOS,

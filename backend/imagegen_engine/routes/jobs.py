@@ -128,10 +128,11 @@ async def jobs_resume(job_id: str) -> Dict[str, Any]:
             artifact = remote.get("artifactBody") or {**payload, "generationId": f"{job.id}-{index}"}
             saved = await _to_thread(save_generation_artifacts, artifact, result)
             if remote.get("cell"):
-                combined.setdefault("matrix", []).append({**remote["cell"], "images": saved["images"]})
+                combined.setdefault("matrix", []).append({**remote["cell"], "images": saved["images"],
+                                                          "deliveries": saved.get("deliveries", [])})
                 combined["scenes"] = [item.get("title", "") for item in payload.get("scenes", [])]
                 combined["zones"] = [item.get("label", "") for item in payload.get("zones", [])]
-            for key in ("images", "gallery_ids", "warnings", "output_paths"):
+            for key in ("images", "gallery_ids", "warnings", "output_paths", "deliveries"):
                 combined.setdefault(key, []).extend(saved.get(key) or [])
             for key in ("provider", "model", "handoff_id"):
                 if key in saved:

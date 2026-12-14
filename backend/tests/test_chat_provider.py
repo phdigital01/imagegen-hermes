@@ -58,3 +58,12 @@ def test_without_a_usable_provider_the_agent_gets_a_clear_error(monkeypatch: pyt
     assert provider.is_available() is False
     result = provider.generate("a red cup")
     assert result["success"] is False and result["error_type"] == "not_configured"
+
+
+def test_reference_limit_tracks_selected_model(calls, monkeypatch):
+    provider = chat_provider.ImageGenChatProvider()
+    monkeypatch.setitem(_PROVIDERS[0]["models"][1], "capabilities", {"maxReferences": 14})
+    monkeypatch.setattr(providers_catalog, "_hermes_image_setting", lambda key: "fal-ai/nano-banana-2")
+    assert provider.capabilities()["max_reference_images"] == 14
+    monkeypatch.setattr(providers_catalog, "_hermes_image_setting", lambda key: "missing")
+    assert provider.capabilities()["modalities"] == ["text"]

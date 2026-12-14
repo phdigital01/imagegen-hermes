@@ -151,10 +151,13 @@ Read this before you install.
   of the Hermes image provider (for a Nous Portal subscription, Hermes's own gateway). A linked ChatGPT subscription is reached only
   through that Hermes provider, so ImageGen never sees its sign-in token. Prompt
   writing and image reading go to your
-  active Hermes model. Once a day ImageGen also reads FAL's public model list
-  from `api.fal.ai` (no prompts or images are sent). With a local server
+  active Hermes model. The model catalog refreshes while in use, about once
+  a day or on demand. It reads public model information from
+  `api.fal.ai`, `docs.magnific.com`, `docs.cloud.google.com` and `developers.openai.com`.
+  A configured Magnific key also enables the credit price lookup at `api.magnific.com`.
+  Catalog checks send no prompts or images. With a local server
   address set, prompts for its models go straight to that address, with no
-  proxy, and ImageGen asks it for its model list at most once a minute.
+  proxy, and ImageGen asks it for its model list about once a minute or on manual refresh.
 - **Local data.** Images, gallery, history, recipes, jobs and the spending
   ledger are stored in `$HERMES_HOME/plugin-data/imagegen/`. You can also set
   an export folder. Clearing data in the plugin asks for confirmation.
@@ -171,8 +174,7 @@ Read this before you install.
   agent over stdio. It runs only if you add it to `mcp_servers` in your Hermes
   `config.yaml` yourself; it then spends money like the screen does.
 - **Command line.** `hermes imagegen` runs one generation from a terminal or a
-  coding agent. Each run is billed like a click on **Generate**, and `--retries`
-  attempts may each be billed.
+  coding agent. Each generation can be billed like a click on **Generate**.
 
   ```text
   hermes -p <profile> imagegen --prompt-file prompt.txt --ref photo.jpg \
@@ -203,11 +205,21 @@ Read this before you install.
 
   Options for large runs:
 
-  - `--label <client>`, or `"label"` in a batch line, records who the spend is for.
-    `--spend` prints this month's images, cost and failed attempts by label. A failed attempt
-    keeps its cost because the provider may have billed it.
+  - `--client <id>` (also `--label`) and `--campaign <name>` record the spending context.
+    Batch rows accept `client`, `label` and `campaign`. `--spend` includes monthly totals by label
+    and a breakdown by client, campaign, provider and model. Unknown costs are counted separately.
+  - `--doctor` checks the loaded Hermes interfaces without contacting an image provider.
+  - Each saved output has a local pixel check. `--vision-review` also sends the brief,
+    the output and up to three references to the Hermes vision model. This can cost extra.
+    See [Delivery checks](docs/manual/providers.md#delivery-checks) for the Desktop controls.
   - `--replace` overwrites the file of the same name. With `--batch` it generates existing files again.
-  - `--retries` waits longer at each attempt, and longer still on a rate limit (HTTP 429).
+  - `--retries` backs off after transient errors before billable submission. If a provider may have
+    accepted the work, check the job and gallery first. A batch rerun checks the profile's saved jobs
+    by output directory and file stem, even when the export is missing. Use `--replace` only to pay
+    for a new request. A running job is protected even with this flag.
+  - Successful batch lines include `job_id`, `provider`, `requested_model`, `model`, `requested_aspect`,
+    `deliveries`, `references_used`, `gallery_ids`, `files` and `warnings`. The model is the provider's
+    reported ID when available. Each measured delivery records its size and aspect ratio.
   - References longer than 2048 pixels are reduced before sending, which shortens the upload.
     `--ref-max-side 0` sends them as they are.
   - The gallery and the history keep 200 items. **Gallery limit** and **History limit** in

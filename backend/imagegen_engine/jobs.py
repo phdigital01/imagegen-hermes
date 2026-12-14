@@ -16,6 +16,7 @@ result and saves it to the gallery.
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import os
 from copy import deepcopy
@@ -225,8 +226,12 @@ class Job:
 
 class JobManager:
     def __init__(self) -> None:
-        self._jobs: Dict[str, Job] = {}
+        self._profiles: Dict[str, Dict[str, Job]] = {}
         self._lock = threading.Lock()
+
+    @property
+    def _jobs(self) -> Dict[str, Job]:
+        return self._profiles.setdefault(str(store.data_dir()), {})
 
     def _persist(self, job: Job) -> None:
         """Best-effort write of a job record — never breaks the job thread."""
@@ -237,6 +242,9 @@ class JobManager:
         _announce(job)
 
     def submit(self, kind: str, fn: Callable[[Job], Dict[str, Any]], payload: Optional[Dict[str, Any]] = None) -> Job:
+        if payload:
+            from imagegen_engine.delivery import preflight
+            preflight(payload)
         job = Job(kind)
         job.payload = deepcopy(payload)
         job.client_request_id = str((payload or {}).get("clientRequestId") or "")
@@ -280,7 +288,8 @@ class JobManager:
                 job.message = "Starting…"
                 self._persist(job)
                 try:
-                    result = fn(job)
+                    with store.spend_scope(job.payload):
+                        result = fn(job)
                     job.result = result
                     if job.cancelled:
                         job.status = "cancelled"
@@ -307,7 +316,7 @@ class JobManager:
                 _SEMAPHORE.release()
             self._persist(job)
 
-        job.thread = threading.Thread(target=_run, name=f"imagegen-{job.kind}", daemon=True)
+        job.thread = threading.Thread(target=contextvars.copy_context().run, args=(_run,), name=f"imagegen-{job.kind}", daemon=True)
         job.thread.start()
         return job
 

@@ -1,3 +1,4 @@
+import { DeliveryChecks, useDelivery, type Delivery } from './Delivery'
 /**
  * ImageGen — Campaign matrix UI.
  * Product/subject × environments × text-safe zones → creative grid.
@@ -28,6 +29,7 @@ interface MatrixScene {
 }
 
 interface MatrixCell {
+  deliveries?: Delivery[]
   scene: string
   zone: string
   images?: string[]
@@ -56,6 +58,7 @@ export function CampaignMatrixTab({
   onGoToTab: (tab: string, options?: { image?: string }) => void
 }) {
   const t = useImageGenT()
+  const delivery = useDelivery()
   const provider = config.provider || 'fal'
   const model = config.selectedModel || ''
   const refs = config.referencesV4 || []
@@ -136,7 +139,7 @@ export function CampaignMatrixTab({
     setSubmitting(true)
     try {
       const response = await rest<{ id: string }>('/batch/matrix', 'POST', {
-        clientRequestId: newId(),
+        delivery, clientRequestId: newId(),
         image: primaryImage,
         scenes: readyScenes.map((s) => ({ title: s.title.trim(), sceneText: s.sceneText.trim() || s.title.trim() })),
         zones: zonePayload,
@@ -347,6 +350,7 @@ export function CampaignMatrixTab({
                     <Badge variant="muted" className="text-[9px]">{cell.scene || '—'}</Badge>
                     <Badge variant="outline" className="text-[9px]">{cell.zone || '—'}</Badge>
                   </div>
+                  <DeliveryChecks items={cell.deliveries} />
                   {cell.images?.[0] && (
                     <div className="flex flex-wrap gap-1">
                       <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => downloadFromUrl(cell.images![0], `campaign-${index + 1}.png`)}>

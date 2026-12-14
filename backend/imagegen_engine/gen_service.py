@@ -12,6 +12,7 @@ module never calls an LLM.
 """
 from __future__ import annotations
 
+import contextvars
 import base64
 import json
 import logging
@@ -233,7 +234,7 @@ def wait_for_handle(handle, cancel=None):
         finally:
             ready.set()
 
-    threading.Thread(target=wait, daemon=True, name="imagegen-result").start()
+    threading.Thread(target=contextvars.copy_context().run, args=(wait,), daemon=True, name="imagegen-result").start()
     deadline = time.monotonic() + 300
     while not ready.wait(0.5):
         _check_cancel(cancel)
@@ -739,6 +740,12 @@ def _generate_via_registered_or_fal(
     # Without a FAL key, "fal" is Hermes's own fal provider: it picks the Nous managed gateway for an
     # entitled account and runs the model set in Hermes.
     if provider != "fal" or not _fal_key():
+        if provider == "fal":
+            from imagegen_engine import fal_catalog
+            from imagegen_engine.providers_catalog import get_fal_model_meta
+
+            if not get_fal_model_meta(model) and fal_catalog.knows(model):
+                raise _no_fal_key_error("Selecting a model from the public FAL catalog")
         try:
             from agent.image_gen_registry import get_provider
 
@@ -793,7 +800,7 @@ def _generate_via_registered_or_fal(
                 _check_cancel(cancel)
                 aspect_word = _aspect_ratio_word(aspect_ratio)
                 kwargs: Dict[str, Any] = {
-                    "prompt": _with_written_settings(provider, prompt, aspect_word),
+                    "prompt": _with_written_settings(provider, prompt, aspect_word, aspect_ratio),
                     "aspect_ratio": aspect_word,
                     "seed": (seed + i) if (seed is not None and num_images > 1) else seed,
                     "model": model,
@@ -802,9 +809,16 @@ def _generate_via_registered_or_fal(
                     kwargs["image_url"] = prepared_refs[0]
                     if len(prepared_refs) > 1:
                         kwargs["reference_image_urls"] = prepared_refs[1:]
-                res = billing.run(provider, model, unit_cost,
-                    lambda: prov.generate(**kwargs),
-                )
+                generate = prov.generate
+                if provider == "openai":
+                    from functools import partial
+                    from imagegen_engine import openai_images
+
+                    if model in openai_images.models() or model in getattr(prov, "models", {}):
+                        generate = partial(openai_images.generate, prov)
+                    elif not model_meta and model.startswith("gpt-image-"):
+                        raise ImageGenError(MODEL_INVALID, "Selected OpenAI image model is unavailable", model=model)
+                res = billing.run(provider, model, unit_cost, lambda: generate(**kwargs))
                 if isinstance(res, dict) and not res.get("success"):
                     kind = str(res.get("error_type") or "").strip()
                     msg = str(res.get("error") or "").strip() or f"no reason given (result keys: {', '.join(sorted(res))})"
@@ -1009,13 +1023,20 @@ _WRITTEN_ASPECT = {
 }
 
 
-def _with_written_settings(provider: str, prompt: str, aspect_word: str) -> str:
+def _with_written_settings(provider: str, prompt: str, aspect_word: str, ratio: str = "") -> str:
     # A caller that already wrote the quality line or its own shape keeps its text, written once.
     text = prompt.strip().casefold()
     quality = _WRITTEN_QUALITY.get(provider)
     if quality and quality.rstrip(".").casefold() in text:
         quality = None
-    aspect = None if "aspect ratio" in text else _WRITTEN_ASPECT.get(provider, {}).get(aspect_word)
+    aspect = _WRITTEN_ASPECT.get(provider, {}).get(aspect_word)
+    if aspect and isinstance(ratio, str) and re.fullmatch(r"[1-9]\d{0,3}:[1-9]\d{0,3}", ratio):
+        if ratio not in ("1:1", "3:2", "2:3"):
+            aspect = f"Use a {ratio} aspect ratio."
+        if re.search(rf"(?<!\d){ratio}(?!\d)", text):
+            aspect = None
+    if "aspect ratio" in text:
+        aspect = None
     return "\n\n".join(part for part in (quality, prompt.strip(), aspect) if part)
 
 

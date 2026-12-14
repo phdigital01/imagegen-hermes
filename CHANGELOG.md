@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.11.0
+
+- Check fixed product references and the selected local sheet before Desktop submission.
+  Changing a sheet invalidates its confirmation. The sheet stays local.
+- Track client and campaign across generation, editing, matrices and terminal batches.
+  The monthly ledger groups image estimates by client, campaign, provider and reported model.
+- Check saved pixels locally. Optional Hermes vision compares each result to the brief and
+  up to three source images. Review flags remain in the gallery for human inspection.
+- Check runtime interfaces when the Desktop page loads and through `hermes imagegen --doctor`.
+
+## 1.10.0
+
+- Refresh the model catalog daily per active profile and on demand. The picker shows new models,
+  refresh status, review candidates and Magnific credit ranges when available.
+- Add Nano Banana 3 on Vertex AI, GPT Image 2.6 Flare and Sunburst on the OpenAI Images API,
+  and Magnific v2 including Seedream 5.5, Qwen Image 3.0, Mystic 2.5 and GPT Image 2 Mini.
+- Match FAL edit variants by endpoint, handle schema aliases and keep the last good catalog on fetch errors.
+- Preserve profile context in background work and derive chat reference limits from the chosen model.
+  Keep custom ratios in ChatGPT prompts and check saved image dimensions.
+- Include the selected and reported models, measured deliveries, references, gallery and job IDs in CLI
+  batch results. Preserve accepted requests for recovery and stop automatic retries at billable submission.
+
 ## 1.8.0
 
 - Generate: your prompt is sent as you write it. The options you pick add only short English

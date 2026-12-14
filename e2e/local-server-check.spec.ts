@@ -208,6 +208,12 @@ test('ImageGen local server on the Desktop', async () => {
   // The Desktop starts its gateway detached from the caller's job object, which a tool shell on
   // Windows does not allow. Start the sandbox gateway here as a plain child; the Desktop attaches.
   const hermesRoot = path.resolve(import.meta.dirname, '..', '..', '..')
+  const source = path.join(sandbox.hermesHome, 'fixture', 'studio-demo', 'knowledge', 'produtos')
+  const data = path.join(sandbox.hermesHome, 'plugin-data', 'imagegen')
+  fs.mkdirSync(source, {recursive:true})
+  fs.mkdirSync(data, {recursive:true})
+  fs.writeFileSync(path.join(source, 'bottle.md'), '## Imagem\nKeep the blue cap.\n## Other\nInternal text')
+  fs.writeFileSync(path.join(data, 'product-sheets.json'), JSON.stringify({root:path.join(sandbox.hermesHome, 'fixture')}))
   const gatewayLog = fs.openSync(path.join(OUT, 'sandbox-gateway.log'), 'w')
   const gateway = spawn(
     path.join(hermesRoot, 'venv', WINDOWS ? 'Scripts' : 'bin', WINDOWS ? 'python.exe' : 'python'),
@@ -258,6 +264,27 @@ test('ImageGen local server on the Desktop', async () => {
 
     await step('open ImageGen', openImageGen)
     await shot(page, '01-imagegen')
+    await step('delivery', async () => {
+      await page.getByRole('button',{name:/Delivery checks/}).first().click({ timeout: 12000 })
+      await expect(page.getByText(/interfaces verified/)).toBeVisible({ timeout: 15000 })
+      await page.getByLabel('Client ID').fill('studio-demo')
+      await page.getByRole('button',{name:'Load client'}).first().click()
+      await page.getByLabel('Campaign',{exact:true}).fill('Summer')
+      await page.getByLabel('Local product sheet').selectOption('bottle',{timeout:8000})
+      await expect(page.getByText('Keep the blue cap.')).toBeVisible()
+      await expect(page.getByText('Internal text')).toHaveCount(0)
+      await page.getByLabel(/I checked/).check()
+      await expect(page.getByRole('checkbox',{name:/Vision review/})).not.toBeChecked()
+      await shot(page,'01a-delivery')
+      await page.getByRole('button',{name:'Done',exact:true}).last().click()
+      await expect(page.getByText(/studio-demo · Summer · bottle/)).toBeVisible()
+    })
+    await shot(page,'01b-selection')
+    await step('clear the delivery context', async () => {
+      await page.getByRole('button', { name: /Delivery checks/ }).first().click({ timeout: 10000 })
+      await page.getByRole('button', { name: 'Clear selection', exact: true }).click({ timeout: 10000 })
+      await closeDialog()
+    })
 
     await step('provider list without an address', async () => {
       await openSettings('Settings', 'Local server')

@@ -56,11 +56,14 @@ def offline_fal_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep FAL's public catalog offline: an empty, fresh cache and no HTTP."""
     import time
 
-    from imagegen_engine import fal_catalog
+    from imagegen_engine import catalog_sync, fal_catalog
+
+    monkeypatch.setattr(catalog_sync, "synchronize", lambda force=False: None)
 
     def refuse(params):
         raise OSError("network disabled in tests")
 
     monkeypatch.setattr(fal_catalog, "_get", refuse)
     monkeypatch.setattr(fal_catalog, "_write_json", lambda name, data: None)
-    monkeypatch.setattr(fal_catalog, "_memory", {"catalog": {"at": time.time()}, "schemas": {}})
+    state = {"catalog": {"at": time.time()}, "schemas": {}, "thread": None, "failed_at": 0}
+    monkeypatch.setattr(fal_catalog, "_state", lambda: state)

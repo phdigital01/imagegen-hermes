@@ -47,9 +47,13 @@ def api_key() -> str:
 
 
 def _request(key: str, *, payload: Optional[Dict[str, Any]] = None, task_id: str = "", model: str = MODEL_ID) -> Dict[str, Any]:
-    if model not in ENDPOINTS:
+    v2 = model not in ENDPOINTS and get_model(model).get("family") == "v2"
+    if v2:
+        base = "https://api.magnific.com/v2/" + ("creations" if task_id else "images/generate/" + quote(model, safe=""))
+    elif model in ENDPOINTS:
+        base = API_URL + TASK_PATHS[model] if task_id and model in TASK_PATHS else ENDPOINTS[model]
+    else:
         raise ImageGenError(MODEL_INVALID, "Unsupported Magnific operation", model=model)
-    base = API_URL + TASK_PATHS[model] if task_id and model in TASK_PATHS else ENDPOINTS[model]
     url = base + ("/" + quote(task_id, safe="") if task_id else "")
     form = model == "remove-background" and payload is not None
     request = Request(
@@ -70,6 +74,13 @@ def _request(key: str, *, payload: Optional[Dict[str, Any]] = None, task_id: str
         raise ImageGenError(PROVIDER_FAILED, detail, provider="magnific", detail=detail) from exc
     # Style Transfer also documents an unwrapped task/task_status response.
     data = result.get("data", result) if isinstance(result, dict) else None
+    if v2:
+        if isinstance(data, list) and len(data) == 1:
+            data = data[0]
+        if not isinstance(data, dict) or not data.get("creation_id") or (task_id and data["creation_id"] != task_id):
+            raise ImageGenError(PROVIDER_FAILED, "Invalid Magnific creation", provider="magnific")
+        return {"task_id": data["creation_id"], "status": "IN_PROGRESS" if data.get("status") == "processing"
+                else data.get("status"), "generated": [data["url"]] if data.get("url") else []}
     if not isinstance(data, dict):
         raise ImageGenError(PROVIDER_FAILED, "Invalid Magnific API response", provider="magnific", detail="Missing task data")
     if "task_status" in data and "status" not in data:
@@ -127,6 +138,8 @@ def generate(
     elif family == "z-image":
         payload["image_size"] = {"1:1": "square_hd", "16:9": "landscape_16_9", "9:16": "portrait_9_16",
                                  "4:3": "landscape_4_3", "3:4": "portrait_3_4"}[aspect_ratio]
+    elif family == "v2":
+        payload.update(aspect_ratio=aspect_ratio, count=1)
     elif family == "raw":
         payload["aspect_ratio"] = aspect_ratio
     else:
@@ -137,10 +150,14 @@ def generate(
         if spec["referenceInput"] == "public-url":
             encoded = [_public_image_url(ref, check_cancel=check_cancel) for ref in refs]
         else:
-            encoded = [_base64_image(ref, seedream=model.startswith("seedream")) for ref in refs]
+            encoded = [_base64_image(ref, seedream=family != "v2" and model.startswith("seedream")) for ref in refs]
         field = spec["refField"] or ("reference_objects" if family == "google" else
                                      "reference_images" if model.startswith("seedream") else "input_image")
-        if field == "reference_objects":
+        if family == "v2":
+            if any(len(value) > 13981016 for value in encoded):
+                raise ImageGenError(MODEL_INVALID, "Magnific references must be at most 10 MB each", model=model)
+            payload["references"] = [{"type": "image", "base64": value} for value in encoded]
+        elif field == "reference_objects":
             payload["reference_images"] = [{"image": value} for value in encoded]
         elif field == "input_image":
             payload.update({"input_image" if index == 0 else f"input_image_{index + 1}": value for index, value in enumerate(encoded)})

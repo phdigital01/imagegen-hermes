@@ -36,9 +36,17 @@ async def generate(request: Request, body: Any = Body(None)) -> Dict[str, Any]:
     if not isinstance(prompt, str) or not prompt.strip():
         raise HTTPException(status_code=400, detail="Empty prompt")
 
+    from imagegen_engine.delivery import preflight
+    preflight(body)
+
+    def run(**kwargs):
+        from imagegen_engine import store
+        with store.spend_scope(body):
+            return gen_service.generate_text_to_image(**kwargs)
+
     try:
         result = await _to_thread(
-            gen_service.generate_text_to_image,
+            run,
             provider=provider,
             model=model,
             prompt=prompt,
@@ -165,6 +173,11 @@ async def batch_matrix(body: Any = Body(None)) -> Dict[str, Any]:
     if len(scenes) > 6 or len(zones) > 6:
         raise HTTPException(status_code=400, detail="Maximum of 6 environments × 6 zones")
 
+    if isinstance(body.get("delivery", {}), dict):
+        import uuid
+        delivery = body.setdefault("delivery", {})
+        delivery["campaign"] = delivery.get("campaign") or "matrix-" + str(body.get("clientRequestId") or uuid.uuid4().hex)[:16]
+
     def _run(job: jobs.Job) -> Dict[str, Any]:
         total = len(scenes) * len(zones)
         cells: list[Dict[str, Any]] = []
@@ -241,7 +254,7 @@ async def batch_matrix(body: Any = Body(None)) -> Dict[str, Any]:
                     gen = save_generation_artifacts(artifact, gen)
                     cells.append({
                         "scene": sc.get("title", ""), "zone": zone.get("label", ""),
-                        "prompt": final_prompt, "images": gen.get("images", []),
+                        "prompt": final_prompt, "images": gen.get("images", []), "deliveries": gen.get("deliveries", []),
                     })
                     job.save_partial(snapshot(), completed_request=True)
                 except Exception as exc:  # noqa: BLE001

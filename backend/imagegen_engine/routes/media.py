@@ -153,7 +153,7 @@ async def gallery_item(request: Request, entry_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Not in the gallery")
     url = _absolute(request, f"/api/plugins/imagegen/gallery/file/{meta['file']}")
     local = str(store.gallery_file(str(meta["file"])))
-    return {key: meta.get(key) for key in ("id", "provider", "model", "prompt")} | {"url": url, "localPath": local}
+    return {key: meta.get(key) for key in ("id", "provider", "model", "prompt", "review", "delivery", "delivered_size")} | {"url": url, "localPath": local}
 
 
 @router.get("/gallery/stats")

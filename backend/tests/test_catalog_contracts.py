@@ -146,7 +146,7 @@ def catalog(monkeypatch: pytest.MonkeyPatch):
                                      "style": _field()},
                       "required": ["prompt", "style"]},
     }
-    monkeypatch.setattr(fal_catalog, "_memory", {"catalog": data, "schemas": {
+    fal_catalog._state().update({"catalog": data, "schemas": {
         key: {"at": time.time(), "input": value} for key, value in schemas.items()}})
     return data
 

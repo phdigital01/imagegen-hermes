@@ -1,10 +1,35 @@
 # Adding Models to the ImageGen Plugin
 
-This document tells you exactly where to add a new image model and what
-each layer does. Model data is pinned in code, with one exception: FAL's
-public catalog (`backend/imagegen_engine/fal_catalog.py`) is read at runtime, so
-every active FAL text-to-image and image-to-image model appears without a
-code change.
+## Automatic discovery
+
+`catalog_sync.py` reads the Magnific v2 OpenAPI document, Google image capabilities
+and OpenAI Images generate/edit references in the background. The active profile owns
+`model-catalog-v1.json`. Read `GET /providers` for the last timestamp, pending review,
+failures and new items. `POST /providers/refresh` schedules a check. The normal interval
+is 24 hours, the failure cooldown is 30 minutes, and the new badge lasts 14 days.
+Sync runs on use, so a closed app needs no scheduled task.
+
+- Magnific accepts new generation endpoints with the supported prompt, count and
+  aspect fields. V1 IDs retain priority. See [Magnific](../references/magnific.md).
+- OpenAI API additions require the GPT Image 2.x Flare or Sunburst naming pattern
+  in both [generation](https://developers.openai.com/api/reference/resources/images/methods/generate)
+  and [edits](https://developers.openai.com/api/reference/resources/images/methods/edit).
+  `openai_images.py` uses Hermes endpoint and client helpers to send an explicit model and
+  quality tier. Check these helpers on Hermes upgrades. Subscription routing stays separate.
+- New Vertex names need a review of supported ratios, references, resolutions and
+  [pricing](https://cloud.google.com/model-garden/pricing) before enabling them in `vertex_api.py`.
+- Discovery and account access are separate. Verify the provider without generating an image
+  first. A model listed in public documentation may require an account upgrade.
+
+## Hermes upgrade checks
+
+On 2026-12-14 the installed Hermes 1.0.0 and [1.0.4](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.4)
+matched across the image provider interface, registry, bundled adapters checked, FAL catalog,
+image tool and plugin events. Desktop package management and secret scope code changed.
+Check the shared Desktop copy against the installed package, propagate profile context
+to workers, and test chat reference limits against the selected model. Verify CLI jobs
+with a provider receipt, a partial result and an uncertain submission. Resume by request
+ID where available. Check measured delivery dimensions and the gallery before any paid retry.
 
 ## FAL's public catalog
 
@@ -21,7 +46,8 @@ code change.
   `fal_catalog.build_payload` fills prompt, aspect ratio or image size,
   resolution, seed, negative prompt and references, and refuses a model that
   requires an input ImageGen does not send. With references, generation uses
-  the model's edit sibling (same FAL group, label or id with "edit").
+  an exact edit endpoint first. A group fallback requires one generation variant and
+  one edit candidate. An aliased schema must identify the same endpoint and a unique POST.
 - Listing never waits on the network: capabilities come from cached schemas
   only. When a catalog model is selected, the UI asks
   `GET /providers/fal/model?id=` for its exact references, ratios and

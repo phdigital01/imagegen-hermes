@@ -1,5 +1,57 @@
 # Providers, jobs and accounting
 
+## Delivery checks
+
+Open **Delivery checks** above the active tab. Load a client ID, then enter a campaign.
+These values apply to the current page until cleared. Loading another client resets the
+campaign, product selection and optional vision review. A campaign matrix without a name
+gets an automatic identifier. A blank attribution leaves the corresponding ledger field empty.
+
+For a local product library, put `product-sheets.json` in the active profile's
+`plugin-data/imagegen/` folder. Use a single `root` string with the absolute path of
+the directory containing the client workspaces. Sheets live under
+`<root>/<client-id>/knowledge/produtos/*.md`. Use a lowercase slug. Only the named
+workspace is searched. Select a file to read its Imagem section or its body without
+front matter. Confirm the sheet and product photos before generation. Without a sheet,
+explicitly check the references when a product is fixed or the client has sheets.
+The local sheet text never becomes part of the prompt or the vision request.
+The submission carries its identifier and content digest. Changes require confirmation again.
+
+A local check reads saved output dimensions, flags a mismatched generation ratio,
+solid fills, transparent results and unreadable images. **Vision review** is off by
+default. Turning it on sends the prompt, the result and the first three source images
+at up to 1024 pixels to the Hermes vision slot. It checks product identity, geometry,
+materials, labels, text, framing, artifacts and brief alignment. The vision provider
+may bill separately. An inconclusive or failed check requires human review. Neither
+check approves delivery or automatically generates another image. Review the flags
+on the result or reopen the image in the gallery.
+
+The monthly table shows estimated image charges in USD and counts submissions,
+uncertain attempts, rejections and unpriced attempts. Client selection filters the
+table. The estimate excludes vision calls and unknown prices. A zero sum with
+unpriced attempts does not imply free service. A submitted request may still fail
+during polling. The CLI exposes the same breakdown with `--spend`.
+
+The panel checks the loaded Hermes interfaces on opening ImageGen, periodically
+while it remains open, and when the panel opens. The Hermes CLI also checks on invocation
+and writes compatibility warnings to stderr so JSON output stays readable. Run `hermes -p <profile> imagegen --doctor`
+after a host update. A nonzero exit identifies missing or incompatible interfaces.
+The diagnostic checks signatures and catalog availability. Live credentials, image
+quality and the Desktop package still require their own checks.
+
+## Model updates
+
+The catalog refreshes in the background when a profile uses ImageGen and the last check
+is at least 24 hours old. Use **Refresh models** in the catalog to check sooner. New models carry
+a badge for 14 days. A failed check keeps the previous catalog. New contracts that need
+review stay out of automatic selection. Model discovery does not install software,
+change the default provider or run a generation.
+
+The OpenAI Images API adds GPT Image 2.6 Flare and Sunburst for generation and edits.
+It requires API access. The separate ChatGPT subscription route uses Hermes and can
+choose its own size, quality and underlying engine. For that route ImageGen writes the
+requested ratio in the prompt. A warning flags a measured ratio more than 1% off target.
+
 ## Magnific API
 
 Magnific (formerly Freepik) is a multi-model provider. Add its API key in
@@ -8,7 +60,9 @@ Magnific (formerly Freepik) is a multi-model provider. Add its API key in
 The generation catalog includes Mystic, Magnific One, GPT Image 2/2.5, FLUX.2
 Pro/Flex/Turbo/Klein, FLUX Kontext Pro/Max, FLUX 1.1 Pro, FLUX Dev, Hyperflux,
 Seedream 4/4.5/5 Lite/5 Pro, Nano Banana Pro/Pro Flash/2.1, Ideogram 4/4.5,
-Recraft V4/V4.1/V4 Pro, Runway, and Z-Image Turbo.
+Recraft V4/V4.1/V4 Pro, Runway, and Z-Image Turbo. The v2 catalog adds Seedream 5.5,
+Qwen Image 3.0 and Pro, Mystic 2.5 including Flexible and Fluid, GPT Image 2 Mini, and
+other compatible endpoints. A price in cr is a credit amount or range.
 Reference support, aspect ratios, seeds, and resolution controls follow each
 model's contract. Local references use original bytes or Magnific's own upload
 service, depending on the endpoint. No FAL key is needed for Magnific uploads.
@@ -69,10 +123,10 @@ source, so upscale only the approved final.
 ## Vertex AI
 
 Vertex AI runs Google's Gemini image models on your Google Cloud project: Nano
-Banana 2.1, Nano Banana 2, Nano Banana Pro and Nano Banana 2 Lite. Add a Vertex AI API key in **Settings → Plugins →
+Banana 3, Nano Banana 2.1, Nano Banana 2, Nano Banana Pro and Nano Banana 2 Lite. Add a Vertex AI API key in **Settings → Plugins →
 ImageGen**. A key bound to a service account also needs the project ID; an
 express-mode key does not. Each model keeps its own limits: up to 14 references,
-14 aspect ratios, and 1K, 2K or 4K output where the model offers it (Lite makes
+14 aspect ratios, and up to 8K output on Nano Banana 3 (Lite makes
 1K only). Seeds and negative prompts are not supported. The local budget
 counts an estimate per image from Google's published prices; the Google Cloud
 bill is the real cost.

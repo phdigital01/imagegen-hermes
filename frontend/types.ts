@@ -125,6 +125,7 @@ export interface RefineFeedbackResponse {
 
 /** A generation job result. */
 export interface JobResult {
+  deliveries?: import('./components/Delivery').Delivery[]
   warnings?: string[]
   id?: string
   images: string[]
@@ -266,6 +267,7 @@ export interface SubjectLibraryEntry extends LibraryObject {
 
 /** A provider model with capabilities. */
 export interface ProviderModel {
+  isNew?: boolean
   id: string
   display?: string
   price?: string
@@ -296,6 +298,7 @@ export interface ProviderModel {
 
 /** A provider. */
 export interface Provider {
+  sync?: { at: number; syncing: boolean; failed: boolean; review: string[] }
   name: string
   models: ProviderModel[]
   /** Image-to-image models for the Edit tab (FAL catalog). */

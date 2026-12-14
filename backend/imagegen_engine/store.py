@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import calendar
 import contextvars
+from contextlib import contextmanager
 import json
 import hashlib
 import logging
@@ -378,6 +379,7 @@ def output_dir_status() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 # The client or project the running thread spends for; recorded in each ledger entry.
+spend_campaign = contextvars.ContextVar("imagegen_campaign", default="")
 spend_label: contextvars.ContextVar[str] = contextvars.ContextVar("imagegen_spend_label", default="")
 
 
@@ -421,6 +423,18 @@ def _prune_spend(ledger: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return older[-max(0, SPEND_CAP - len(current)):] + current if len(current) < SPEND_CAP else current
 
 
+@contextmanager
+def spend_scope(body):
+    delivery = (body or {}).get("delivery") or {}
+    label = spend_label.set(str(delivery.get("client") or spend_label.get()).strip()[:100])
+    campaign = spend_campaign.set(str(delivery.get("campaign") or "").strip()[:100])
+    try:
+        yield
+    finally:
+        spend_campaign.reset(campaign)
+        spend_label.reset(label)
+
+
 def reserve_spend(provider: str, model: str, estimate: Optional[float], num_images: int = 1) -> str:
     """Reserve estimated USD atomically before a provider can accept a request.
 
@@ -446,18 +460,22 @@ def reserve_spend(provider: str, model: str, estimate: Optional[float], num_imag
         }
         if spend_label.get():
             entry["label"] = spend_label.get()
+        if spend_campaign.get():
+            entry["campaign"] = spend_campaign.get()
         ledger.append(entry)
         _write_json(spend_file(), _prune_spend(ledger))
         return reservation_id
 
 
-def settle_spend(reservation_id: str, status: str) -> None:
+def settle_spend(reservation_id: str, status: str, reported_model: str = "") -> None:
     """Keep ambiguous submissions reserved; release only known rejections."""
     with _file_lock(spend_file()):
         ledger = _read_json(spend_file(), [])
         for entry in ledger:
             if entry.get("id") == reservation_id:
                 entry["status"] = status
+                if reported_model and reported_model != entry["model"]:
+                    entry["requestedModel"], entry["model"] = entry["model"], reported_model
                 if status == "rejected":
                     entry["cost"] = 0
                 break
@@ -491,27 +509,35 @@ def spend_report() -> Dict[str, Any]:
     """
     start = _month_start_utc(time.time())
     ledger = _read_json(spend_file(), [])
-    groups: Dict[str, Dict[str, Any]] = {}
+    groups = {}
+    breakdown = {}
     for entry in ledger if isinstance(ledger, list) else []:
         if not isinstance(entry, dict) or float(entry.get("ts") or 0) < start:
             continue
-        label = str(entry.get("label") or "")
-        group = groups.setdefault(label, {"label": label, "images": 0, "cost": 0.0, "failed_attempts": 0,
-                                          "failed_cost": 0.0, "rejected_attempts": 0})
-        cost = float(entry.get("cost") or 0)
+        key = tuple(str(entry.get(k) or "") for k in ("label", "campaign", "provider", "model"))
+        label, campaign, provider, model = key
+        counters = {"images": 0, "cost": 0.0, "failed_attempts": 0, "failed_cost": 0.0,
+                    "rejected_attempts": 0, "unknown_costs": 0}
         status = entry.get("status", "submitted")
-        group["cost"] += cost
-        if status == "submitted":
-            group["images"] += int(entry.get("numImages") or 0)
-        elif status == "rejected":
-            group["rejected_attempts"] += 1
-        else:
-            group["failed_attempts"] += 1
-            group["failed_cost"] += cost
-    labels = sorted(groups.values(), key=lambda group: group["label"])
-    for group in labels:
+        cost = float(entry.get("cost") or 0) if status != "rejected" else 0.0
+        for group in (groups.setdefault(label, {"label": label, **counters}),
+                      breakdown.setdefault(key, {"client": label, "campaign": campaign, "provider": provider,
+                                                  "model": model, **counters})):
+            group["cost"] += cost
+            if status != "rejected" and entry.get("cost") is None:
+                group["unknown_costs"] += 1
+            if status == "submitted":
+                group["images"] += int(entry.get("numImages") or 0)
+            elif status == "rejected":
+                group["rejected_attempts"] += 1
+            else:
+                group["failed_attempts"] += 1
+                group["failed_cost"] += cost
+    total = round(sum(group["cost"] for group in groups.values()), 4)
+    for group in (*groups.values(), *breakdown.values()):
         group["cost"], group["failed_cost"] = round(group["cost"], 4), round(group["failed_cost"], 4)
-    return {"month": time.strftime("%Y-%m", time.gmtime(start)), "total": spend_this_month(), "labels": labels}
+    return {"month": time.strftime("%Y-%m", time.gmtime(start)), "total": total,
+            "labels": [groups[k] for k in sorted(groups)], "breakdown": [breakdown[k] for k in sorted(breakdown)]}
 
 
 def spend_this_month() -> float:

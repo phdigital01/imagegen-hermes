@@ -268,3 +268,62 @@ def test_gallery_and_history_limits_come_from_plugin_settings(monkeypatch: pytes
     monkeypatch.setattr(host_llm, "_ctx", Ctx())
     assert store.gallery_cap() == 5
     assert store.history_cap() == store.HISTORY_CAP  # a non-positive value keeps the default
+
+
+@pytest.mark.parametrize("stage", ["accepted", "unknown", "partial"])
+def test_batch_does_not_resubmit_paid_work(data_dir, tmp_path, monkeypatch, capsys, stage):
+    import contextvars
+    from imagegen_engine import billing
+
+    marker = contextvars.ContextVar("active_profile", default="wrong")
+    marker.set("design")
+    calls = []
+
+    def build(body):
+        def run(job):
+            calls.append(marker.get())
+            if stage == "accepted":
+                job.checkpoint({"requestId": "accepted-id", "provider": "fal", "model": "m"})
+            elif stage == "partial":
+                job.save_partial({"images": ["first"], "gallery_ids": ["first-id"]}, completed_request=True)
+            else:
+                billing.run("fal", "m", None, lambda: None)
+            raise ImageGenError(PROVIDER_FAILED, "timeout")
+        return run
+
+    monkeypatch.setattr(generation_artifacts, "build_generation_job", build)
+    monkeypatch.setattr(imagegen_cli.time, "sleep", lambda _: None)
+    path = tmp_path / "jobs.jsonl"
+    path.write_text(json.dumps({"prompt": "mug", "name": "hero"}))
+    args = ["--batch", str(path), "--out", str(tmp_path), "--provider", "fal", "--model", "m", "--retries", "2"]
+    assert imagegen_cli.main(args) == 1
+    row = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert store.get_job_record(row["job_id"])["status"] == "interrupted"
+    if stage == "accepted":
+        assert row["request_ids"] == ["accepted-id"]
+    if stage == "partial":
+        assert row["gallery_ids"] == ["first-id"]
+    assert imagegen_cli.main(args) == 1
+    assert calls == ["design"]
+
+
+def test_batch_reports_delivered_model_and_size(data_dir, tmp_path, monkeypatch, capsys):
+    from PIL import Image
+
+    image = io.BytesIO()
+    Image.new("RGB", (64, 96)).save(image, format="PNG")
+    monkeypatch.setattr(gen_service, "generate_text_to_image", lambda **kw: {
+        "images": ["test"], "model": "actual", "provider": "openai-codex", "references_used": 0})
+    monkeypatch.setattr(store, "fetch_image_bytes", lambda *a, **kw: image.getvalue())
+    path = tmp_path / "jobs.jsonl"
+    path.write_text(json.dumps({"prompt": "mug", "name": "hero", "aspect": "4:5"}))
+    assert imagegen_cli.main(["--batch", str(path), "--out", str(tmp_path),
+                               "--provider", "openai-codex", "--model", "selected"]) == 0
+    row = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert row["requested_model"] == "selected" and row["model"] == "actual"
+    assert row["gallery_ids"] and row["deliveries"][0]["delivered_size"] == "64x96"
+    assert row["deliveries"][0]["delivered_aspect_ratio"] == "2:3"
+    assert any("4:5" in w for w in row["warnings"])
+    for ratio in ("4:5", "9:16", "16:9"):
+        prompt = gen_service._with_written_settings("openai-codex", "mug", gen_service._aspect_ratio_word(ratio), ratio)
+        assert ratio in prompt and "2:3" not in prompt and "3:2" not in prompt

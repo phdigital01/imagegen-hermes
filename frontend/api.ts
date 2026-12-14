@@ -168,6 +168,10 @@ export function fetchPresets(): Promise<Presets> {
   return rest<Presets>('/presets')
 }
 
+export function refreshModels() {
+  return rest<{ ok: boolean }>('/providers/refresh', 'POST', {})
+}
+
 export function fetchProviders(): Promise<Provider[]> {
   return rest<{ providers: Provider[] }>('/providers').then((d) => d.providers)
 }

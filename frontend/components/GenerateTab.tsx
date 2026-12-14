@@ -1,3 +1,4 @@
+import { DeliveryChecks, useDelivery } from './Delivery'
 import { jobFailureAdvice } from '../jobFailure'
 /**
  * ImageGen — generate tab.
@@ -149,6 +150,7 @@ export function GenerateTab({
   onOpenCatalog
 }: GenerateTabProps) {
   const t = useImageGenT()
+  const delivery = useDelivery()
   const [modal, setModal] = useState<string | null>(null)
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [pasteError, setPasteError] = useState<string | null>(null)
@@ -193,7 +195,7 @@ export function GenerateTab({
     queryKey: [ID, 'fal-model', model],
     queryFn: () => fetchFalModel(model),
     enabled: provider === 'fal' && !!listedModel?.catalog,
-    staleTime: Infinity,
+    staleTime: 24 * 60 * 60_000,
     retry: false
   })
   const modelInfo = useMemo(() => listedModel && falModelQuery.data
@@ -428,7 +430,7 @@ export function GenerateTab({
       if (latestSource.current?.config !== config || latestSource.current.prompt !== prompt) return
       if (prepared.changed) updateConfig({ referencesV4: prepared.ready })
       const payload = {
-        kind: 'generate',
+        kind: 'generate', delivery,
         clientRequestId: newId(),
         provider,
         model,
@@ -461,13 +463,13 @@ export function GenerateTab({
     const prepared = await prepareReferences(refs)
     if (prepared.changed) updateConfig({ referencesV4: prepared.ready })
     return {
-      provider, model, aspectRatio: config.aspectRatio, resolution: config.resolution,
+      delivery, provider, model, aspectRatio: config.aspectRatio, resolution: config.resolution,
       negativePrompt: config.negativePrompt, referenceImages: prepared.sources,
       seed: seed && modelInfo?.supportsSeed !== false ? Number(seed) : undefined,
       config: configForHistory({ ...config, referencesV4: prepared.ready })
     }
   }
-  const batchBlock = !providerReady(providers, provider) || !model
+  const batchBlock = !providerReady(providers, provider) || !listedModel
     ? t('batch.access')
     : alerts.blocking.find(alert => !['no-description', 'refs-without-intent'].includes(alert.id))?.message || ''
 
@@ -485,7 +487,7 @@ export function GenerateTab({
       const full = await queryJobResult(job.id)
       const result = full.result
       if (result.images?.length) {
-        setLastResult({ images: result.images, gallery_ids: result.gallery_ids, warnings: result.warnings })
+        setLastResult({ images: result.images, gallery_ids: result.gallery_ids, warnings: result.warnings, deliveries: result.deliveries })
         queryClient.invalidateQueries({ queryKey: [ID, 'gallery'] })
         queryClient.invalidateQueries({ queryKey: [ID, 'history'] })
         invalidateFeed()
@@ -499,7 +501,7 @@ export function GenerateTab({
     submittingRef.current = true
     setSubmitting(true)
     try {
-      const response = await rest<{ id: string }>(path, 'POST', { ...body, clientRequestId: newId() })
+      const response = await rest<{ id: string }>(path, 'POST', { ...body, delivery, clientRequestId: newId() })
       setActiveJobId(response.id)
     } catch (error) {
       host.notifyError(error, t('generateImage'))
@@ -632,7 +634,7 @@ export function GenerateTab({
   const styleLabel = config.globalDirection.style
   // A disabled Generate button must say why in visible text, not color alone;
   // the reason is associated to the button via aria-describedby.
-  const generateDisabled = optimizing || preview !== null || !providerReady(providers, provider) || alerts.blocking.length > 0 || !hasPrompt || submitting || jobRunning || refMismatch || budgetExceeded
+  const generateDisabled = !listedModel || optimizing || preview !== null || !providerReady(providers, provider) || alerts.blocking.length > 0 || !hasPrompt || submitting || jobRunning || refMismatch || budgetExceeded
   const generateDisabledReason = optimizing ? t('analyzing') : preview ? t('ai.decideFirst') : !hasPrompt
     ? config.description.trim() ? t('buildingPrompt') : t('describeToGenerate')
     : refMismatch
@@ -1020,6 +1022,7 @@ export function GenerateTab({
           </div>
         )}
         {pendingAction && <PreGenSummary action={pendingAction} onConfirm={() => void startGenerate()} onCancel={() => setPendingAction(null)} modelLabel={modelInfo?.display || model} promptPreview={prompt} refCount={refs.length} aspectRatio={config.aspectRatio} warnings={alerts.warnings.length} skipConfirm={skipConfirm} onSkipChange={setSkipConfirm} title={t('confirmGeneration')} optimizeTitle={t('optimizePrompt')} cancel={t('cancel')} generate={t('generate')} optimize={t('optimize')} dontAskAgain={t('dontAskAgain')} refsLabel={t('refsLabel')} warningsLabel={t('warnings')} cleanZones={config.cleanZones} cleanZonesSuppressed={cleanZonesSuppressed} />}
+        <DeliveryChecks items={lastResult?.deliveries} />
         {lastResult?.warnings?.map((warning) => <p key={warning} role="status" className="text-xs text-(--ui-yellow)">{warning}</p>)}
         {activeJobId && <JobProgress jobId={activeJobId} modelLabel={modelInfo?.display || model} onJobReplaced={setActiveJobId} onDismiss={() => setActiveJobId(null)} onDone={onJobDone} onStatus={(job) => setEndedJobId(['failed', 'cancelled', 'interrupted'].includes(job.status) ? job.id : null)} />}
         {stageIsEmpty && (
