@@ -161,6 +161,10 @@ Read this before you install.
 - **Local data.** Images, gallery, history, recipes, jobs and the spending
   ledger are stored in `$HERMES_HOME/plugin-data/imagegen/`. You can also set
   an export folder. Clearing data in the plugin asks for confirmation.
+- **Optional product library.** If you configure `product-sheets.json`,
+  ImageGen lists Markdown files under `<root>/<client-id>/knowledge/produtos/`
+  in the selected workspace and reads the sheet you choose. Its text stays
+  local, including during vision review. See [Delivery checks](docs/manual/providers.md#delivery-checks).
 - **Agent integration.** The plugin registers no tools, hooks or slash commands. It
   registers one image provider, **ImageGen**, which stays unused until you pick
   it under **Tools → Image Generation**, and the `hermes imagegen` terminal command. Its results tell the model it may add
