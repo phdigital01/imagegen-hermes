@@ -44,4 +44,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Types and tests inside Hermes Desktop
+        env:
+          # tsc checks the entire Desktop and shared sources alongside the plugin.
+          NODE_OPTIONS: --max-old-space-size=6144
         run: python scripts/check_frontend.py
