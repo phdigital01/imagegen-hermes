@@ -47,8 +47,12 @@ a badge for 14 days. A failed check keeps the previous catalog. New contracts th
 review stay out of automatic selection. Model discovery does not install software,
 change the default provider or run a generation.
 
-The OpenAI Images API adds GPT Image 2.6 Flare and Sunburst for generation and edits.
-It requires API access. The separate ChatGPT subscription route uses Hermes and can
+For the paid OpenAI Images API, set the model in Hermes. The only ImageGen choice
+is **OpenAI (configured in Hermes)** (`openai-hermes-configured` in the CLI).
+Newly discovered API names are review suggestions. Re-select the configured option
+in older saved requests. The model reported by Hermes is recorded after generation.
+The up-front price is unknown, so a spending limit blocks this route.
+The separate ChatGPT subscription route uses Hermes and can
 choose its own size, quality and underlying engine. For that route ImageGen writes the
 requested ratio in the prompt. A warning flags a measured ratio more than 1% off target.
 

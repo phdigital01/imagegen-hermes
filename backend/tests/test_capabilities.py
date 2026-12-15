@@ -419,6 +419,7 @@ def test_list_providers_enriches_registered_and_special_providers(
 
     out = providers_catalog._list_providers()
     openai = next(p for p in out if p["name"] == "openai")
+    assert [model["id"] for model in openai["models"]] == ["openai-hermes-configured"]
     assert openai["models"][0]["capabilities"]["referenceImages"] is True
     assert openai["models"][0]["capabilities"]["maxReferences"] == 16
     magnific = next(p for p in out if p["name"] == "magnific")

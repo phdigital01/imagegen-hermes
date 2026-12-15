@@ -18,10 +18,7 @@ def diagnose():
         ("agent.image_gen_registry", "get_provider", 1, ()),
         ("agent.image_gen_provider", "ImageGenProvider.generate", 2, ("aspect_ratio", "image_url", "reference_image_urls", "model")),
         ("agent.image_gen_provider", "success_response", 0, ("image", "model", "prompt", "aspect_ratio", "provider", "modality", "extra")),
-        ("plugins.image_gen.openai", "_resolve_endpoint", 0, ()),
-        ("plugins.image_gen.openai", "_build_client", 3, ()),
-        ("plugins.image_gen.openai", "_named_bytes_io", 1, ()),
-        ("plugins.image_gen.openai", "size_for", 1, ()),
+        ("hermes_yaml", "safe_load", 1, ()),
     )
     for module, symbol, args, kwargs in contracts:
         try:

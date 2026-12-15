@@ -17,7 +17,6 @@ MAGNIFIC_SPEC = "https://docs.magnific.com/openapi/magnific-api-v2-projects-open
 MAGNIFIC_PRICES = "https://api.magnific.com/v2/credit-prices"
 VERTEX = "https://docs.cloud.google.com/gemini/platform/models/capabilities/image-generation"
 OPENAI = "https://developers.openai.com/api/reference/resources/images/methods/"
-GPT = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst")
 _lock = threading.RLock()
 _states = {}
 
@@ -47,7 +46,7 @@ def _credit_ranges(data):
 
 
 def _magnific():
-    import yaml
+    from hermes_yaml import safe_load
     from imagegen_engine.magnific_catalog import MODELS, OPERATIONS, V2_MODELS
 
     text = _get(MAGNIFIC_SPEC)
@@ -66,10 +65,13 @@ def _magnific():
         if slug not in blocks or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,79}", slug) or ".." in slug:
             review.append(slug)
             continue
-        doc = yaml.load(blocks[slug], Loader=yaml.BaseLoader)
+        # Hermes accepts YAML 1.1, where an unquoted 16:9 is the integer 969.
+        schema = re.sub(r"(?m)(^\s*-\s+|[\[,]\s*)([1-9]\d?:[1-9]\d?)(?=\s*(?:[,\]]|$))",
+                        r'\1"\2"', blocks[slug])
+        doc = safe_load(schema)
         fields = doc.get("properties", {})
-        ratios = [v for v in fields.get("aspect_ratio", {}).get("enum", []) if re.fullmatch(r"[1-9]\d?:[1-9]\d?", v)]
-        sizes = [v.upper() for v in fields.get("resolution", {}).get("enum", []) if re.fullmatch(r"\d(?:\.\d)?k", v)]
+        ratios = [v for v in fields.get("aspect_ratio", {}).get("enum", []) if isinstance(v, str) and re.fullmatch(r"[1-9]\d?:[1-9]\d?", v)]
+        sizes = [v.upper() for v in fields.get("resolution", {}).get("enum", []) if isinstance(v, str) and re.fullmatch(r"\d(?:\.\d)?k", v)]
         if (set(doc.get("required", [])) != {"prompt"} or fields.get("prompt", {}).get("type") != "string"
                 or not ratios or "count" not in fields or ("resolution" in fields and not sizes)):
             review.append(slug)
@@ -101,9 +103,8 @@ def _openai():
     if not any(mid.startswith("gpt-image-2") for mid in generate & edits):
         raise ValueError("Unrecognized OpenAI image catalog")
     ids = {m for m in generate if not re.search(r"-\d{4}-\d\d-\d\d$", m) and not m.startswith("gpt-image-1")}
-    known = {"gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"}
-    models = [m for m in sorted(ids & edits - known) if re.fullmatch(r"gpt-image-2\.\d+-(flare|sunburst)", m)]
-    return {"ids": sorted(ids), "models": models, "review": sorted((ids - known - set(models)) | (set(GPT) - ids))}
+    # Discovery is advisory until Hermes supports selecting a model per request.
+    return {"ids": sorted(ids), "review": sorted(ids - {"gpt-image-2"})}
 
 
 def _state():
@@ -185,7 +186,7 @@ def decorate(providers):
     state = _state()
     from imagegen_engine.magnific_catalog import V2_MODELS
 
-    bundled = {"magnific": set(V2_MODELS), "vertex": {"gemini-nano-banana-3"}, "openai": set(GPT)}
+    bundled = {"magnific": set(V2_MODELS), "vertex": {"gemini-nano-banana-3"}}
     with _lock:
         running, failed = set(state["running"]), set(state["failed"])
         sync = state["data"]

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from imagegen_engine import catalog_sync as sync, fal_catalog as fal, magnific_api, openai_images, providers_catalog, vertex_api
+from imagegen_engine import catalog_sync as sync, fal_catalog as fal, magnific_api, gen_service, providers_catalog, vertex_api
 from imagegen_engine.errors import ImageGenError
 
 
@@ -85,26 +85,50 @@ def test_unknown_model_never_falls_back_to_paid_provider(monkeypatch):
     assert providers_catalog.resolve_target() == ("fal", "paid")
 
 
-def test_openai_dispatch_uses_selected_id_and_never_retries(monkeypatch):
-    from unittest.mock import MagicMock
+def test_openai_only_uses_public_provider_and_reports_its_model(monkeypatch):
+    from unittest.mock import Mock
 
-    class Host:
-        pass
+    generate = Mock(return_value={"success": True, "image": "https://example.test/result.png",
+                                  "model": "gpt-image-2-high"})
+    provider = SimpleNamespace(name="openai", generate=generate, is_available=lambda: True,
+                               list_models=lambda: [{"id": "gpt-image-2-high"}],
+                               capabilities=lambda: {"modalities": ["text", "image"], "max_reference_images": 16})
+    monkeypatch.setitem(sys.modules, "agent.image_gen_registry", SimpleNamespace(get_provider=lambda _: provider))
+    monkeypatch.setattr(providers_catalog, "_ensure_providers_registered", lambda: None)
+    monkeypatch.setattr(gen_service, "prepare_reference_sources", lambda p, m, refs, **kw: refs)
+    charge = Mock(side_effect=lambda p, m, cost, run: run())
+    monkeypatch.setattr(gen_service.billing, "run", charge)
+    for name, stale in (("openai", "gpt-image-2.6-sunburst"), (" openai ", "gpt-image-2-high")):
+        with pytest.raises(ImageGenError) as exc:
+            gen_service.generate_text_to_image(name, stale, "a")
+        assert exc.value.code == gen_service.MODEL_INVALID
+    charge.assert_not_called()
+    result = gen_service.generate_text_to_image("openai", gen_service.OPENAI_CONFIGURED, "a",
+                                                 reference_images=["one", "two"])
+    generate.assert_called_once()
+    assert "model" not in generate.call_args.kwargs
+    assert generate.call_args.kwargs["image_url"] == "one"
+    assert generate.call_args.kwargs["reference_image_urls"] == ["two"]
+    assert result["model"] == "gpt-image-2-high" and result["cost_estimate"] is None
 
-    client = MagicMock()
-    client.with_options.return_value.__enter__.return_value.images.edit.return_value.data = [SimpleNamespace(b64_json="abc")]
-    host = SimpleNamespace(_build_client=lambda *a: client, _resolve_endpoint=lambda: ("", "test"),
-                           _named_bytes_io=lambda r: r, size_for=lambda a: "1024x1024")
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace())
-    monkeypatch.setitem(sys.modules, Host.__module__, host)
-    result = openai_images.generate(Host(), model="gpt-image-2.6-sunburst", prompt="a", aspect_ratio="square", image_url="x")
-    client.with_options.assert_called_once_with(max_retries=0)
-    client.with_options.return_value.__enter__.return_value.images.edit.assert_called_once_with(
-        model="gpt-image-2.6-sunburst", prompt="a", image=["x"], size="1024x1024", n=1)
-    assert result["model"] == "gpt-image-2.6-sunburst"
-    host.MODELS = {"gpt-image-2-high": {"api_model": "gpt-image-2", "quality": "high"}}
-    openai_images.generate(Host(), model="gpt-image-2-high", prompt="a", aspect_ratio="square", image_url="x")
-    assert client.with_options.return_value.__enter__.return_value.images.edit.call_args.kwargs["quality"] == "high"
+
+def test_magnific_refresh_uses_hermes_yaml_without_pyyaml(monkeypatch):
+    pytest.importorskip("hermes_yaml")
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    spec = """  /v2/images/generate/seedream-5-5:
+  /v2/images/generate/new-model:
+    GenerateImages_seedream-5-5:
+      type: object
+    GenerateImages_new-model:
+      required: [prompt]
+      properties:
+        prompt: {type: string}
+        count: {type: integer}
+        aspect_ratio:
+          enum: [1:1, 16:9, '9:16']
+"""
+    monkeypatch.setattr(sync, "_get", lambda _: spec)
+    assert sync._magnific()["models"]["new-model"]["ratios"] == ["1:1", "16:9", "9:16"]
 
 
 def test_vertex_new_model_preserves_default_and_8k():
@@ -127,7 +151,7 @@ def test_future_models_require_compatible_contracts(monkeypatch):
     monkeypatch.setattr(sync, "_get", lambda url: "gpt-image-2.6-flare gpt-image-2.7-flare gpt-image-3" +
                         (" gpt-image-2.7-sunburst" if url.endswith("generate") else ""))
     data = sync._openai()
-    assert "gpt-image-2.7-flare" in data["models"]
+    assert "models" not in data and "gpt-image-2.7-flare" in data["review"]
     assert {"gpt-image-3", "gpt-image-2.7-sunburst"} <= set(data["review"])
     monkeypatch.setattr(sync, "_get", lambda url: "gemini-nano-banana-3 gemini-nano-banana-4")
     assert "gemini-nano-banana-4" in sync._vertex()["review"]

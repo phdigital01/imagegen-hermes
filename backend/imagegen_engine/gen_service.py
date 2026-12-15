@@ -45,6 +45,8 @@ from imagegen_engine.errors import (
 logger = logging.getLogger(__name__)
 
 MAX_GENERATIONS = 8
+# The public OpenAI provider chooses its own model. Never promise a tier it may ignore.
+OPENAI_CONFIGURED = "openai-hermes-configured"
 
 
 class JobCancelledError(RuntimeError):
@@ -739,6 +741,9 @@ def _generate_via_registered_or_fal(
     # Provider registered in Hermes (openai, openai-codex, xai, krea, deepinfra, openrouter, nous...).
     # Without a FAL key, "fal" is Hermes's own fal provider: it picks the Nous managed gateway for an
     # entitled account and runs the model set in Hermes.
+    provider = provider.strip()  # Match the Hermes registry lookup before enforcing model restrictions.
+    if provider == "openai" and model != OPENAI_CONFIGURED:
+        raise ImageGenError(MODEL_INVALID, "Choose the configured OpenAI model in Hermes", model=model)
     if provider != "fal" or not _fal_key():
         if provider == "fal":
             from imagegen_engine import fal_catalog
@@ -790,7 +795,9 @@ def _generate_via_registered_or_fal(
                 if refs
                 else []
             )
-            model_meta = next((entry for entry in prov.list_models() if (entry.get("id") or entry.get("model")) == model), {})
+            # The configured tier and its price are unknown until the provider responds.
+            model_meta = {} if provider == "openai" else next(
+                (entry for entry in prov.list_models() if (entry.get("id") or entry.get("model")) == model), {})
             unit_cost = _estimate_cost(model, model_meta, 1)
             _reg_cost = unit_cost * num_images if unit_cost is not None else None
             results = []
@@ -803,22 +810,14 @@ def _generate_via_registered_or_fal(
                     "prompt": _with_written_settings(provider, prompt, aspect_word, aspect_ratio),
                     "aspect_ratio": aspect_word,
                     "seed": (seed + i) if (seed is not None and num_images > 1) else seed,
-                    "model": model,
                 }
+                if provider != "openai":
+                    kwargs["model"] = model
                 if prepared_refs:
                     kwargs["image_url"] = prepared_refs[0]
                     if len(prepared_refs) > 1:
                         kwargs["reference_image_urls"] = prepared_refs[1:]
-                generate = prov.generate
-                if provider == "openai":
-                    from functools import partial
-                    from imagegen_engine import openai_images
-
-                    if model in openai_images.models() or model in getattr(prov, "models", {}):
-                        generate = partial(openai_images.generate, prov)
-                    elif not model_meta and model.startswith("gpt-image-"):
-                        raise ImageGenError(MODEL_INVALID, "Selected OpenAI image model is unavailable", model=model)
-                res = billing.run(provider, model, unit_cost, lambda: generate(**kwargs))
+                res = billing.run(provider, model, unit_cost, lambda: prov.generate(**kwargs))
                 if isinstance(res, dict) and not res.get("success"):
                     kind = str(res.get("error_type") or "").strip()
                     msg = str(res.get("error") or "").strip() or f"no reason given (result keys: {', '.join(sorted(res))})"
@@ -834,7 +833,7 @@ def _generate_via_registered_or_fal(
             # Some Hermes providers (OpenAI, OpenAI Codex) ignore the requested model and use the
             # one set in Hermes. Record the model that really ran and say so.
             actual = used_models.pop() if len(used_models) == 1 else model
-            warnings = [] if actual == model else [
+            warnings = [] if actual == model or provider == "openai" else [
                 f"{provider} used {actual}, the model set in Hermes (Tools → Image Generation), "
                 f"instead of {model}."]
             warnings.extend(sorted(delivered))

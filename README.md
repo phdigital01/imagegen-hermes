@@ -149,7 +149,10 @@ Read this before you install.
   `queue.fal.run` and `fal.run` (FAL, including reference uploads),
   `api.magnific.com` (Magnific), `aiplatform.googleapis.com` (Vertex AI), or the endpoint
   of the Hermes image provider (for a Nous Portal subscription, Hermes's own gateway). A linked ChatGPT subscription is reached only
-  through that Hermes provider, so ImageGen never sees its sign-in token. Prompt
+  through that Hermes provider, so ImageGen never sees its sign-in token.
+  For the paid OpenAI Images API, choose the model in Hermes. ImageGen only
+  calls the registered provider, which handles credentials and model selection.
+  OpenAI model discovery is informational. Prompt
   writing and image reading go to your
   active Hermes model. The model catalog refreshes while in use, about once
   a day or on demand. It reads public model information from

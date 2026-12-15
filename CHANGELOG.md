@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.1
+
+- Use only the registered Hermes provider for OpenAI Images. Select the API model
+  in Hermes. Old explicit model requests are rejected before billing, and catalog
+  discoveries remain suggestions for review. ChatGPT subscription routing is unchanged.
+- Use Hermes' YAML reader for Magnific discovery and preserve unquoted aspect ratios.
+
 ## 1.11.0
 
 - Check fixed product references and the selected local sheet before Desktop submission.

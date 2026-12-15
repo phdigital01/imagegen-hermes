@@ -109,5 +109,5 @@ def test_doctor_detects_breakage_without_invoking_provider(monkeypatch):
     host = Host()
     monkeypatch.setattr(compatibility, "import_module", lambda _: host)
     assert compatibility.diagnose()["ok"]
-    host._build_client = lambda mandatory: None
-    assert compatibility.diagnose()["failed"] == ["_build_client"]
+    host.safe_load = lambda: None
+    assert compatibility.diagnose()["failed"] == ["safe_load"]

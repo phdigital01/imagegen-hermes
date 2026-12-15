@@ -11,11 +11,12 @@ Sync runs on use, so a closed app needs no scheduled task.
 
 - Magnific accepts new generation endpoints with the supported prompt, count and
   aspect fields. V1 IDs retain priority. See [Magnific](../references/magnific.md).
-- OpenAI API additions require the GPT Image 2.x Flare or Sunburst naming pattern
-  in both [generation](https://developers.openai.com/api/reference/resources/images/methods/generate)
-  and [edits](https://developers.openai.com/api/reference/resources/images/methods/edit).
-  `openai_images.py` uses Hermes endpoint and client helpers to send an explicit model and
-  quality tier. Check these helpers on Hermes upgrades. Subscription routing stays separate.
+- OpenAI API discovery is informational. Use the registered provider's public
+  `generate` method without a model override. Until Hermes supports per-request
+  selection, expose only `openai-hermes-configured` and reject explicit API model
+  IDs before billing. Do not read the provider's key or call private helpers.
+- Load Magnific request schemas with `hermes_yaml.safe_load`. Quote plain aspect
+  ratio literals before parsing to avoid YAML 1.1 sexagesimal conversion.
 - New Vertex names need a review of supported ratios, references, resolutions and
   [pricing](https://cloud.google.com/model-garden/pricing) before enabling them in `vertex_api.py`.
 - Discovery and account access are separate. Verify the provider without generating an image

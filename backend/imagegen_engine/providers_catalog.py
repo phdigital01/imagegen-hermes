@@ -94,7 +94,11 @@ def _collect_providers() -> List[Dict[str, Any]]:
             registry_by_name[p.name] = p
             models: List[Dict[str, Any]] = []
             try:
-                models = p.list_models() or []
+                if p.name == "openai":
+                    models = [{"id": gen_service.OPENAI_CONFIGURED, "display": "OpenAI (configured in Hermes)",
+                               "resolutionOptions": [], "supportsSeed": False}]
+                else:
+                    models = p.list_models() or []
             except Exception as exc:  # noqa: BLE001
                 logger.warning("list_models failed for %s: %s", p.name, exc)
             available = True
@@ -133,15 +137,6 @@ def _collect_providers() -> List[Dict[str, Any]]:
             "available": bool(gen_service._fal_key()),
             "models": fal_models,
         })
-    from imagegen_engine import openai_images
-
-    for entry in out:
-        if entry["name"] == "openai":
-            existing = {m.get("id") for m in entry["models"]}
-            entry["models"] = [*entry["models"], *(
-                {"id": mid, "display": mid.replace("gpt-image-", "GPT Image ").replace("-", " ").title().replace("Gpt", "GPT"),
-                 "resolutionOptions": [], "supportsSeed": False}
-                for mid in openai_images.models() if mid not in existing)]
     _merge_fal_catalog(out)
     out.append(_magnific_provider_entry())
     out.append(_vertex_provider_entry())
